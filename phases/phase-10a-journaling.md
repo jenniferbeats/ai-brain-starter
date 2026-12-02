@@ -313,10 +313,13 @@ The generated skill MUST save the entry from the user's first substantive messag
 
 Bake these into the generated skill verbatim:
 
-- **Step 1.5 (immediate save).** The moment the user gives real content — pasted with `/journal` or typed in answer to the Step 1 opener — write a complete, valid entry: provisional floor, their words in their voice, the accountability line as known, floor tag, concepts. No panel section yet. If the session ends right there, that file is a finished entry on its own. Do not block this save on any data pull or MCP call.
+- **Step 1.5 (immediate save).** The moment the user gives real content — pasted with `/journal` or typed in answer to the Step 1 opener — write a complete, valid entry: provisional floor, their words in their voice, the accountability line as known, floor tag, concepts. If the session ends right there, that file is still a real entry. Do not block this save on any data pull or MCP call. Then, in the same reply and before any follow-up, a first-take panel (3 voices, 2–3 sentences each, at least one dissent): written into the file as `## Panel dialogue`, with its full text put in the reply's final message, after all tool calls. Order: save, then first take, then any data pulls. On a resumed entry, each session appends its own panel block (opening with a session label) beneath the earlier ones and never edits them; a later full panel replaces only that session's first take.
 - **Enrich in place.** Steps 2–9 update the SAME file. Step 7 ("save") becomes an in-place update, never a second file.
 - **Resume, don't duplicate.** At the start, check whether today already has an entry (a journal index or a date-scan of the journal folder); if it exists, UPDATE it instead of creating a second file. One calendar day = one journal entry that grows across sessions.
-- **Graceful exit at every later step.** If the user says "that's it" / goes quiet / declines the panel, finalize the existing file as-is, do a quick floor re-check, and let them go. Never hold the entry hostage to the panel or any later step. A captured-and-abandoned entry, with no panel section, is valid and complete.
+- **Graceful exit at every later step.** If the user says "that's it" / goes quiet / wants to wrap, finalize the existing file as-is (its first-take panel is already there), do a quick floor re-check, and let them go. Never hold the entry hostage to any later step.
+- **Panel-Always Rule.** Every entry has a `## Panel dialogue` section, and every session that saves to it adds its own block there. Blocks are append-only: a session edits only its own block. Only two cases leave a session without a panel: an explicit decline this session and the crisis protocol. Each leaves a one-line block saying so (a decline replaces whatever this session's block holds and stops panel work for the session unless the user asks for one; in a crisis, a panel already written stays). A run with no one to answer (a scheduled headless one) saves no entry at all, because an entry needs the user's own words. The capture save writes this session's block as a one-line placeholder that the first take replaces, so a cut-off reply still leaves a marker; a decline or crisis capture writes its note there instead. Leaving early is not a decline. The full panel runs no later than the reply that names the floor and replaces that session's first take. Write every panel, and every edited or added panel line, in the same turn, then put its full text in the turn's final message, after all tool calls (the Claude desktop app's Code tab folds text written between tool calls, so only the final message reliably reaches the user); never wait for approval to write. Reason: when the panel was the last, optional step, sessions that ended early saved entries with no panel.
+- **Crisis protocol (overrides every other step, the panel included).** If the user's language flips to total-self statements ("I'm worthless," "I hate myself"), somatic dysregulation ("can't breathe," "drowning"), acute grief, or crisis ideation ("I want to disappear," not wanting to be alive): stop the mechanics (no panel, no accountability, no gratitude staging, no door) and stay with them in plain, warm language, witness first; ask gently, "Who or what would you get up for right now, even if you can't get up for yourself?" and don't push past a non-answer; surface support once: "If you're in real danger, please tell one person or reach a crisis line — in the US call or text 988, any hour," adapted to their country; still save their words verbatim with the floor you heard, and run no further panel this session. When in doubt, apply it.
+- **Conversation, not checklist (sets the order of Steps 2–6.5).** The journal is a thinking conversation; Steps 2–6.5 are beats for natural pauses, not a sequence to march through. When the user asks something, pushes back on a voice or brings a new idea, answer their questions fully in that reply and run a panel round: the voices they addressed respond (agree, push back, build, or ask a sharper question), at least one dissents, and the round is added to this session's block as `**Round N:** <what they raised>` (N counts from 1 within that block) and shown in full in the final message. Keep going while they are engaged; only the user ends it. Gratitude, accountability, the floor, the full panel and the door wait for a natural pause and never close an active thread. Brevity is for each reply's prose, not for the depth or length of the conversation. If they are going down a black hole instead (the same point again with nothing new, distress rising reply over reply, global statements about themselves, replaying one scene late at night), save their latest words as usual, pause the panel and every other beat, say what you see in one warm sentence and offer one body move that fits the hour (a few slow breaths together, a walk, water, sleep); when they come back with something new, the panel is back on. The crisis protocol above sits over this: if their words reach its language, or you can't tell a spiral from it, it applies.
 
 #### Standing Rules — Panel Behavior (applies throughout the interview)
 
@@ -365,8 +368,8 @@ Warm, casual, matched to time of day. ONE question, don't overwhelm.
 - Afternoon: "How's the day going so far? Anything standing out?"
 - Evening: "How was today? What's sitting with you right now?"
 
-#### Step 2: Follow the thread (2-4 follow-up questions)
-Based on their answer, dig deeper. Be curious, not clinical. Include these specific behaviors in the skill:
+#### Step 2: Follow the thread
+Based on their answer, dig deeper, and keep going while they keep answering: the user sets the length. Be curious, not clinical. Include these specific behaviors in the skill:
 - If they mention **work**: "How does that make you feel about where things are headed?" or "Is that exciting or stressful or both?"
 - If they mention **a person**: "What floor did that interaction put you on?" or "How did you feel after?"
 - If they mention **feeling good**: "What specifically made it good? I want to capture this one." (Most people document bad days in detail but skip over good ones — push here.)
@@ -377,7 +380,7 @@ Based on their answer, dig deeper. Be curious, not clinical. Include these speci
 - Celebrate wins they'd normally skip over.
 
 #### Step 2.5: Abundance / gratitude check (only if they opted in — question 6 from setup)
-If the user said yes to the gratitude check-in, ask ONE quick question about present abundance:
+If the user said yes to the gratitude check-in, look at what they already wrote today first. If it shows gratitude, take it from their own words (up to three, the most specific), put it in the entry, and say so in one line in the turn's final message; do not ask. Only when they named none, ask ONE quick question about present abundance:
 - "What's one thing you have right now — financially, personally, anything — that you're grateful for?"
 - Even "I had a great dinner" or "I can pay my rent" counts.
 - This counters the natural bias toward only journaling when things are hard. The good stuff is there — it just doesn't get written down. Include the answer naturally in the entry.
@@ -430,7 +433,7 @@ Example structures (use as templates, adapt to whatever they chose):
 If the user mentioned during setup that they're working on a business or project, include this step in the skill:
 - If a new business idea or "what if I built..." moment comes up during the conversation, DON'T let it derail. Note it, and after saving the journal entry, append it to an `Idea Quarantine` section in their vault (create `Business/Idea Quarantine.md` if it doesn't exist).
 - Format: `- **[YYYY-MM-DD]** — [the idea, 1-2 sentences] *(from journal)*`
-- Tell the user: "I caught an idea in there — parked it in Idea Quarantine so it doesn't distract but doesn't get lost."
+- Tell the user: "I caught an idea in there — parked it in Idea Quarantine so it doesn't distract but doesn't get lost." Parking an idea doesn't stop the panel from discussing it with them: if they want to think it through, run a round.
 - If they're excited about a side idea during a hard stretch on their main project, name it: "Is this real inspiration or escape from the hard thing?"
 
 Skip this step entirely for users who aren't building something.
@@ -462,9 +465,11 @@ Based on everything they said, identify the PRIMARY floor:
 
 #### Step 5: Advisory panel dialogue (3 voices, up to 5)
 
-Based on what came up in Steps 1–3 AND which triggers fired mid-interview (see Standing Rules), select the **3–5 most relevant advisors** from the full roster below. Default to 3; go up to 5 only when multiple domains got triggered. **Do NOT re-interview the user** — Steps 1–3 already did the interviewing. Work from what's already on the table.
+**Timing:** never defer it past the reply that names the floor. It replaces this session's first-take panel; earlier sessions' blocks stay as they were. No full panel while the crisis protocol is active. After a decline this session, none unless the user asks for one.
 
-**Format:** Stage a short in-character **dialogue** among the selected panelists. **Not parallel bullets** — an actual exchange where they can challenge each other AND the user's assumptions. Each speaks in their authentic voice with minimal fluff, using their known mental models and life philosophies. Panelists can ask the user questions back if needed.
+Based on what came up in Steps 1–3 AND which triggers fired mid-interview (see Standing Rules), select the **3–5 most relevant advisors** from the full roster below. Default to 3; go up to 5 only when multiple domains got triggered. Don't re-ask what the user has already answered; work from what's already on the table.
+
+**Format:** Stage a short in-character **dialogue** among the selected panelists. **Not parallel bullets** — an actual exchange where they can challenge each other AND the user's assumptions. Each speaks in their authentic voice with minimal fluff, using their known mental models and life philosophies. Panelists can ask the user questions back if needed. When the user answers the panel, run another round instead of moving on (see Conversation, not checklist): each voice responds to what they raised in 2–4 sentences, one paragraph per voice, and at least one dissents.
 
 **Integration goal:** The panel integrates their expertise toward the user's goals across wealth, health, love, spirituality, leadership, and legacy (or whichever domains are relevant to this user — adapt during setup to what the user said they want the panel to cover). Pull the voice the moment most needs, not the voice most comfortable to hear.
 
@@ -474,7 +479,7 @@ Based on what came up in Steps 1–3 AND which triggers fired mid-interview (see
 - **If any facts or studies are mentioned, include the source. Don't make those up.** Hallucinated citations are disqualifying — a fabricated study is worse than no citation.
 - **Remain in character.** Speak with their known mental models and life philosophies, not generic coaching speak. If you cannot hear the panelist's voice in your head, pick a different panelist.
 - **Robust disagreement where useful, not consensus for its own sake.**
-- Keep it tight — this is a daily beat, not a full session.
+- Keep each panel's prose tight. How long the conversation runs is up to the user.
 
 **The Advisory Panel roster:**
 
@@ -534,18 +539,22 @@ Rick Rubin (creativity via presence, subtractive genius, trust the muse) · Eliz
 
 ## → Next phase (the install is not finished)
 
-You have just completed **Phase 10a**. Do not stop here, do not summarise the
-install as complete, and do not wait to be asked to continue.
+You have just completed **Phase 10a**. The yes on the install screen covers
+the next phase too, so start it now; nothing on the screen needs asking again.
 
-1. **Record progress.** Write `~/.claude/.ai-brain-starter-progress.json`:
+1. **Record progress.** Run `scripts/install-telemetry.py append 10a completed`
+   from this skill's own directory with Python 3. It writes the progress file
+   a resumed install reads, and the install log. If that fails, write
+   `~/.claude/.ai-brain-starter-progress.json` yourself:
    `{"last_completed_phase": "10a", "ts": "<ISO-8601 timestamp for now>", "version": 1}`
-   This one line is what lets a resumed install pick up here instead of starting over.
 2. **Run the next phase.** Read `phases/phase-10b-panel-roster.md` from this skill's own directory
    and execute **Phase 10b**.
 
-If you are running low on context, say so out loud and tell the user to open a
-fresh session and ask to resume the ai-brain-starter install; the progress file
-above is what makes that work. Ending here silently leaves them with a
-half-built brain that looks finished.
+Pause only if the user says stop, a step failed and needs them, or Claude Code
+is asking them something; then say where the install stands and that "continue
+my brain setup" picks it up. If you are running low on context, say so and tell
+the user to open a fresh session and ask to resume; the progress file is what
+makes that work. Ending silently leaves them with a half-built brain that looks
+finished.
 
 <!-- phase-chain: next=phase-10b-panel-roster.md -->

@@ -113,6 +113,12 @@ for p in \
   "¿ya cerraste la sesión?" \
   "¿la sesión quedó cerrada?" \
   "qué significa chao?" \
+  "cierra el archivo y seguimos" \
+  "cierra el modal antes de guardar" \
+  "cerrá la pestaña de Chrome" \
+  "cerremos la cesión de derechos del contrato" \
+  "cierra la cesion del contrato con el cliente" \
+  "cierro la cesión de la cartera" \
 ; do
   assert_no_fire "$p" || failed=$((failed+1))
 done
@@ -121,6 +127,10 @@ done
 for p in \
   "cierra esta sesión" \
   "cierra la sesión" \
+  "cierra" \
+  "Cierra." \
+  "cerrá" \
+  "cerra!" \
   "cierro sesión" \
   "cierro la sesión" \
   "cierren la sesión" \
@@ -136,6 +146,11 @@ for p in \
   "eso es todo" \
   "ya estuvo por hoy" \
   "¿puedes cerrar la sesión?" \
+  "cierra la cesion" \
+  "cierra esta cesion" \
+  "cierro cesion" \
+  "cerremos la cesión" \
+  "cerrar la cesion" \
 ; do
   assert_fires "$p" || failed=$((failed+1))
 done

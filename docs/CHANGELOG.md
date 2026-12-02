@@ -9,6 +9,422 @@ description: What's new in AI Brain Starter — plain English, no jargon
 
 ---
 
+## 2026-11-26: Notes in a subfolder of Decisions are no longer blocked as malformed decisions
+
+**Who this affects:** anyone who keeps supporting notes (a worked analysis, a comparison, meeting material) in a folder inside `Decisions/`.
+
+The check that runs before Claude saves a note treated every file anywhere under `Decisions/` as a decision. A note in a subfolder, with its own type, failed the decision rules and the save was blocked. The rest of the kit already reads only the files directly inside `Decisions/`: the Decision Log and the vault health check both skip subfolders. The check now does the same, so a decision directly inside `Decisions/` is still checked as before, and a note in a subfolder saves normally.
+
+A side effect people may have noticed: when you had changed this file by hand to work around the block, the automatic update stopped, because the kit's newer version of the same file could not be pulled on top of your change. With the fix in the kit, that local change is no longer needed.
+
+---
+
+## 2026-11-17: `/journal` keeps the panel conversation going while you are thinking
+
+**Who this affects:** anyone who runs `/journal` and answers the panel back: pushes back on a voice, asks a question or brings a new idea.
+
+`/journal` used to take your reply to the panel, log it and move on to its checklist (gratitude, accountability, your floor). Now, when you answer the panel, Claude answers your questions in full and the panel runs another round: the voices you addressed respond, build on your idea or push back, and at least one disagrees. It keeps going for as long as you do, and you decide when it ends. The checklist waits for a natural pause. Each round is saved in your entry under the panel dialogue as "Round 1", "Round 2" and so on, and its dissent is logged like the first panel's.
+
+If you are going around the same point again and it is getting heavier, the panel pauses instead: Claude says what it sees and suggests a few slow breaths, a walk, water or sleep. The crisis protocol is unchanged and still comes first. The setup guide for the journal skill (phases 10a and 10b) says the same, so a journal skill it builds behaves the same way.
+
+---
+
+## 2026-11-15: An out-of-date skill is no longer reported as "ahead" of the kit
+
+**Who this affects:** anyone who saw "installed skill is AHEAD of canonical" at the start of a session for a skill they never changed.
+
+The start-of-session check decides whether your copy of a skill is older or newer than the kit's by comparing section headings. When the kit moved a long section out of a skill into its own reference file, as it did for the daily journal, your older copy still had that section. The check read that as "ahead", told you to send an improvement upstream, and told you not to update, so the copy stayed old and nothing was ahead.
+
+The check now also looks at the kit's history. If your copy is exactly a version the kit once shipped, it is reported as behind, with the one command that updates it (your copy is backed up first). A copy with changes of your own is still reported as ahead, so your own improvements keep getting flagged.
+
+---
+
+## 2026-11-15: Your own words for the context hook live on your machine, not in the kit
+
+**Who this affects:** anyone who wants the start-of-prompt context hook (`vault-context`) to load your priorities when you mention your own words: a company, a city, a project title.
+
+The hook has only ever shipped generic trigger words, in English and Spanish, and it still does. Your own words go in a file on your machine, `~/.claude/.vault-context-signals.json`; `templates/vault-context-signals.json.example` shows the format and ships with none. Nothing changes for you if you already have that file, and nothing changes in how the hook behaves.
+
+In the same change, a test and two comments stop carrying one person's words, the graphify sizer prints `Layout: team-vault` for a team vault (it used to print a company's name), and one archived changelog line no longer lists the contents of a vault.
+
+---
+
+## 2026-11-15: No more false "hook missing" warning, and your private names stay on your machine
+
+**Who this affects:** anyone who sees "SessionStart hook(s) missing since last snapshot" at the start of every session, and anyone who shares a pack with `instinct.py export --shareable`.
+
+When an update retired a hook on purpose, the start-of-session check kept telling you it had gone missing, every session, until you ran its refresh command by hand. It now reads the installer's list of retired hooks and stays quiet about them. A hook that disappears for any other reason still warns.
+
+`export --shareable` refuses to write a pack that mentions a private name, but the list of names it checked was one person's own and sat in this public project. That list is gone. The names to keep out now come from a file on your own machine, `~/.claude/instinct/disclosure-patterns.txt`; `templates/instinct-disclosure-patterns.txt.example` shows the format and ships with no names in it. With no file the export still works and tells you it only checked for private session links, so copy the example there and list your own names before your next shared export. Keep each comment in that file on its own line: the export stops with an error, instead of quietly never matching, if a `#` follows a pattern or a pattern matches everything.
+
+The same export now also checks each instinct's name and description, not only its text. Before, a private name that appeared only there went into the shared pack. A few older changelog lines, the README's background paragraph and one internal document reference also stop naming one person's company, vault and documents.
+
+---
+
+## 2026-11-14: Vault snapshots keep only the number you chose
+
+**Who this affects:** anyone on a Mac whose daily vault snapshot goes to iCloud Drive.
+
+The nightly snapshot is meant to keep your last 7 copies and delete older ones. When it ran on its own schedule, macOS didn't let it see the list of files in iCloud Drive, so it never found the old copies, deleted none, and still reported success. One vault had 18 copies (62 GB) where it should have had 7. It now keeps its own list of the copies it made and deletes the extras by name, which works in the background too. Copies made before this update are cleared the first time you run a backup by hand (`bash scripts/vault-backup.sh run`), since a run you start can see the whole folder. Setup now also refuses a `--keep` that isn't a whole number, and a bad value in the config deletes nothing.
+
+---
+
+## 2026-11-14: Rust builds stop filling your disk
+
+**Who this affects:** anyone who builds Rust projects with Claude Code or Codex, most of all on a Mac.
+
+Each time a Rust project's dependencies or build settings change, its next build is a new copy that sits beside the old ones, and nothing deleted the old ones. On a Mac every copy also keeps its debug files, so one large project could grow to 200 GB per folder in a couple of days. The cleanup only cleared folders nobody had used for a day or more, so the folders you were working in kept growing.
+
+Now the cleanup also removes old build copies from folders that are in use, every time it runs: anything not built in the last 24 hours, always keeping the two newest of each. It never touches a folder while something is running in it, and Rust rebuilds a removed copy if you need it again. It also cleans Codex's copies in `~/.codex/worktrees`, which it never looked at before.
+
+---
+
+## 2026-11-09: Linux installs set up every tool, and fastmcp installs again
+
+**Who this affects:** anyone installing or updating, and most of all anyone on Linux.
+
+On most Ubuntu and Debian computers the installer skipped graphify, fastmcp and skill-seekers, because it set up their installer (pipx) in a way those systems block. Now it uses your system's own pipx package when it can, and otherwise a private copy of Python it manages itself, so all three install with no extra steps. Your system's Python stays as it was.
+
+fastmcp has also failed to install on new computers since mid-May, when its makers moved the `fastmcp` command into a companion package called fastmcp-slim. The installer now installs that package, so `fastmcp` works again on Mac, Windows and Linux.
+
+---
+
+## 2026-11-08: Your advisory panel can fit your life
+
+**Who this affects:** anyone who runs `/journal` or `/coaching`.
+
+Tell `/journal` "help me make my panel mine" and it has a short chat with you instead of writing an entry. It reads your About Me note, tells you which parts of the panel it left out, and suggests people who fit your life (parents, writers, founders and others), one at a time. You say add or skip. Your choices go in `About me/My panel.md`, and `/journal` and `/coaching` use them from then on. You can edit that note yourself.
+
+Also new: Vanessa Van Edwards joins the panel. In `/journal` and `/coaching`, the Technology & AI, LatAm and Colombia sections now go only to people they apply to, and `/journal` uses your own `⚙️ Meta/rules/advisory-panel.md` when you have one.
+
+---
+
+## 2026-11-07: `/journal` takes your gratitudes from what you wrote
+
+**Who this affects:** anyone who runs `/journal`.
+
+`/journal` used to ask for three things you're grateful for every time, even when you had just written some. Now, when your entry already shows gratitude, it takes up to three from your own words, adds them to the entry, and tells you in one line which ones it took, so you can swap one. It asks only when you haven't named any. A gratitude group works the same as before: if you set one up, the three are still shown to you for approval before anything is sent. The setup guide for the journal skill (phase 10a) says the same.
+
+---
+
+## 2026-11-07: `/journal` puts the panel in its last message, where you can see it
+
+**Who this affects:** anyone who runs `/journal` in the Claude desktop app's Code tab.
+
+The journal skill told Claude to show each panel in chat first and then write it into your entry. The Code tab folds text Claude writes between its tool calls, so the panel landed in your entry but you never saw it.
+
+Now Claude writes the panel into the entry and then puts the full panel in the last message of its turn, after all its tool calls, which always reaches you. The panel is still in the entry, and you can still edit it, swap a voice or add one afterward. The setup guide for the journal skill (phases 10a and 10b) says the same, so a journal skill it builds behaves the same way.
+
+---
+
+## 2026-11-07: open critical and high Dependabot alerts show at session start
+
+**Who this affects:** anyone signed in to GitHub CLI (`gh`). If you don't use `gh`, nothing changes.
+
+When Dependabot can't open a fix pull request (for example a dependency pinned to a git revision, or one held back by another package), its security alert just sits there. Nothing in the setup looked at alerts, so a critical one could stay open for days without anyone noticing.
+
+Now each session start checks your own repos and the organizations you belong to (up to 30), and shows open critical and high alerts with a link to each repo's alert page. It says nothing when there are none. If it can't read something (you're not signed in, you can't see an organization's alerts, GitHub doesn't answer), it says "skipped" for that part instead of staying quiet. Only an organization's owners and security managers can read its alerts, so other members see that organization as skipped. A clean result is reused for 30 minutes, so starting many sessions doesn't repeat the calls.
+
+To make room, the old project-level migration prompt (`migrate-to-user-level.py`) is no longer wired: from user-level settings it could never fire. If your hooks still live in your vault's own `.claude/settings.json` or `.claude/settings.local.json`, see "Manual migration" in `docs/HOOKS_INSTALL.md`.
+
+`/sunday-review` Step 4g now says so in the review when its security script is missing, instead of skipping it silently.
+
+**Tested:** `tests/integration/test_dependabot_alert_surface.sh` runs the hook against a fake `gh`: alerts shown, silence at zero, "skipped" for a locked org, a signed-out user and a malformed answer from one source, more alerts than one page holds, `gh` off PATH, and the cache.
+
+---
+
+## 2026-11-06: what you say at close goes to the workspace it belongs to, and Claude asks when it's not sure
+
+**Who this affects:** anyone with more than one vault on this computer: a personal vault plus one or more team or client vaults (each with its own `## Session End` section).
+
+The close used to file everything from a session into the vault the session ran in. Work for one company said in another company's vault went into the wrong company's brain. Work said in your personal vault never reached the company it was for.
+
+Now the close looks at every vault on this computer and decides, for each thing, whose it is:
+
+- **Your own life** (feelings, health, family, your own to-dos and errands, facts about you) goes to your personal vault: its to-do file and About Me, never a shared vault.
+- **The workspace you're in** keeps its own work, as before.
+- **Another workspace's work** is never written into it without your yes. Before writing anything, Claude asks: "Add these to Acme?" On yes, it files them there and commits just those files. On no, they wait for you in your personal vault under "Needs a home".
+- **Work, and not sure which workspace:** Claude asks "Where does this go?" the same way. A wrong guess into a shared vault can't be taken back.
+
+The optional team broadcast at close posts only to the workspace you're in, unless you said yes to another one.
+
+Anything left waiting is also dropped, one small file per item, in `~/.ai-brain/needs-a-home/` (by `scripts/needs-a-home.py`), so a desktop app can ask you later where it goes and file your answer. Your personal vault keeps the real copy; if no personal vault is found, nothing is dropped there either.
+
+A team vault's name is the `workspace:` line in its `CLAUDE.md` frontmatter, or else its folder name. If two folders are copies of the same workspace (the same git remote, written as https or ssh, or the same workspace name), Claude never writes into either and tells you which folders they are, so you can remove the extra one. If no personal vault can be found, held items are only shown at close. If you have just one vault and work in it, nothing changes.
+
+**Tested:** `hooks/test_close_files_each_thing_in_its_workspace.py` builds the real close text, and runs the real hook end to end, for one vault (unchanged), a team vault next to a personal vault and a second team vault, the personal vault next to a team vault, two copies of one workspace, a second copy of the vault you're in, a `workspace:` name, no personal vault, the question coming before any write, and a folder whose git pointer can't be read. It fails when the routing is switched off, when https and ssh remotes stop matching, when copies stop being matched by name, and when an unreadable git pointer is allowed to crash the close. The other close tests still pass.
+
+---
+
+## 2026-11-06: something personal you say in a team vault goes to your journal, not the team's brain
+
+**Who this affects:** anyone who works in a shared team or client vault (one with its own `## Session End` section) as well as their own personal vault.
+
+At close, Claude collects "journal seeds": your own words when you shared a feeling, a belief or a reflection on your life or work. It used to save them in the Captures file of whatever vault the session ran in. In a shared vault, that put your personal reflections where your teammates read, and your next `/journal`, which reads your personal vault, never saw them.
+
+Now the close checks where you are. In your own vault nothing changes. In a shared vault, your journal seeds go to your personal vault's Session Captures, so your next journal entry picks them up, and nothing personal is written into the shared vault. When a message mixes work and feelings, the work part is filed as usual and only the personal sentence goes to your journal. When Claude is unsure, it treats it as personal. Your personal vault is the one you journal in: it holds the journal config `/journal` keeps in its Meta folder. Claude uses `VAULT_ROOT` if it points there, or else the one vault on this computer with a journal config. A `VAULT_ROOT` that points at another shared vault is never trusted. If no personal vault can be found, or there are two, the seeds are shown to you at close and saved nowhere. If you have never journaled, your own vault keeps them as before.
+
+**Tested:** `hooks/test_close_journal_seeds_stay_personal.py` builds the real close text, and runs the real hook end to end, for your own vault (unchanged), a team vault with and without `VAULT_ROOT`, a `VAULT_ROOT` pointing at another client's vault, a shared vault that doesn't declare its own close, two journaling vaults, and none. It fails when the routing is switched off, when `VAULT_ROOT` is trusted without a journal config, and when the hook stops passing the routing to the close. The other close tests still pass.
+
+---
+
+## 2026-11-06: your main code folders stay on current main
+
+**Who this affects:** anyone who keeps code repos on this machine, especially in a folder other than `~/dev` (set as `dev_root` in `~/.claude/dev-hygiene.json`).
+
+The daily refresh that keeps each repo's main folder current had `~/dev` written into it, while every other tool reads your configured code folder. On a machine whose code lives elsewhere it checked nothing and reported success, so main folders fell hundreds of commits behind. A folder left on a branch whose pull request had merged also stayed there for good, because the refresh only ever moved folders already on main. Pushing from such a folder runs that old branch's git hooks, not main's.
+
+Now the refresh reads your configured code folder, and says so when that folder is missing instead of reporting nothing to do. It also returns a main folder to its default branch and brings it up to date when the folder is clean, its branch was pushed to GitHub and nothing has been added since, and the branch is merged or deleted on GitHub. The branch itself is kept. A folder is left exactly where it is, and listed for you, if any of these is true:
+
+- it has uncommitted work;
+- the switch would overwrite an ignored local file such as a `.env`;
+- its branch is still open, tracks another remote, or was never pushed;
+- its main can't fast-forward.
+
+If a switch fails, the daily pass reports it as a failed step.
+
+**Tested:** `scripts/test_dev_hub_refresh.py` builds throwaway repos for each case. 34 of its checks fail on `main` before this change; the other related suites still pass.
+
+---
+
+## 2026-11-02: a vault without git is no longer told to commit at close
+
+**Who this affects:** anyone whose vault is a plain folder (no `.git`), with its off-machine copy made some other way, such as a nightly mirror or backup.
+
+Every close told the model "You MUST run vault-safe-commit.sh", whatever the vault. In a vault with no git there is nothing to commit, so the step could not run, and the session's notes stayed only on this machine until the next scheduled backup.
+
+Now the close checks first. A vault inside a git repo keeps the commit step exactly as before. A plain-folder vault can name its own off-machine step in `<Meta>/scripts/session-close-offsite.sh`: the close then runs it right after the writes, so the notes leave the machine at close. A plain-folder vault without that script is told there is no commit step.
+
+**Tested:** `hooks/test_close_offsite_step.py` builds the real close text for a git vault, a plain-folder vault with the script and one without. Four of its checks fail on `main` before this change, and the git vault's text is unchanged. The other close tests still pass.
+
+---
+
+## 2026-10-31: "don't close this session" no longer closes the session
+
+**Who this affects:** anyone who types a close phrase after a "don't" or a "no", and especially anyone who set their own phrases with `closingSignals.custom` in CLAUDE.md.
+
+The close detector looked for the phrase and never at the words in front of it. "Don't close this session, we keep going" holds the phrase "close this session", so it started the full close routine and pre-built an empty session file for someone who had just asked for the opposite. It happened two ways. Your own custom phrases fire first and skip every false-positive guard. The shared English and Spanish phrases (`close this session`, `wrapping up`, `es todo por hoy`) fire wherever they sit in the message, so with no custom list at all the same sentence still closed the session.
+
+Now a negation just before the phrase, in the same clause, cancels the match. English: don't, dont, do not, not, never, won't, shouldn't, wouldn't, no need to. Spanish: no, nunca, jamás ("no cerremos esta sesión", "no es todo por hoy"). A comma, a period or "but" ends the negation's reach, so "don't worry, close this session" and "we're not done but close this session" still close, and "close this session", "lets close this session" and "wrap up this session" on their own close as before. English "no" is deliberately not a negation word, because in English it is usually a reply: "no thanks, that's all" and "no I'm good" still close. The words live in each language pack under `negations`; Portuguese has no list yet.
+
+One trade-off, on purpose: a missed close costs one repeat, a close that fires by mistake ends a session you wanted to keep. So your own phrase right after "no" and a word or two, with no comma ("no worries <your phrase>"), reads as negated unless a shared pack also knows it. Add the comma or say it again.
+
+**Tested:** `tests/integration/test_detect_closing_signal_negation.sh` runs the real hook on stdin in a throwaway vault, with your own phrases and without them, in English and Spanish. Every "should not close" sentence has a "should close" twin, including the English "no" sign-offs, so a change that mutes the detector cannot pass. 20 of its assertions fail on `main` before this change. `scripts/test-closing-signals.py` gained the same cases (151 fixtures, all passing), and every other close-detector test still passes.
+
+---
+
+## 2026-10-30: Last Session.md and the Decision Log list the newest first again
+
+**Who this affects:** anyone whose `⚙️ Meta/Sessions/` or `⚙️ Meta/Decisions/` folder holds a file whose name does not start with the usual dashed date, such as a hand-named `notes-2026-04-20.md` or an older compact `20260603-1823-….md`.
+
+Both aggregators decided "newest" by sorting the file names as text. A name that does not start like `2026-10-29` sorts after every name that does, because a letter (or the month digit in `20260603`) comes after the `-` that follows the year. One such file was enough to pin `Last Session.md` to the same old sessions, and a folder of compact-named decisions put April's decisions at the top of the Decision Log. Sessions now sort by the date and time read from each name, whatever its shape, and decisions by each decision's own date. A name whose digits are not a real date (a ticket number like `myc-4704-10-30`, or `30102026-…` read as month 20) counts as undated and sorts last, instead of on top. A compact-named decision with no date in its frontmatter now gets the date from its name, so it shows a date in the log and can rotate to the archive. No file is renamed or moved.
+
+**Tested:** `scripts/test_aggregate_sessions_order.py` builds a Sessions folder with every name shape, a same-minute pair, names that are not dates and an unfilled stub, and checks the order. A new block in `scripts/test_aggregate_decisions_fallbacks.py` does the same for decisions. Both fail on `main` with the odd names on top, the order one real vault had shown for months.
+
+---
+
+## 2026-10-29: the vault backup can leave one big folder out
+
+**Who this affects:** anyone using `scripts/vault-backup.sh` (macOS, Linux, Git Bash) whose vault holds a folder that should not go into the daily archive: raw video, or a copy of a shared drive that is backed up on its own.
+
+The backup skipped a fixed list of leftovers (caches and build output) and nothing else, with no way to add to it for one vault. A 36 GB media folder meant a 36 GB archive every night, or no backup at all. `setup --exclude "Raw footage"` now leaves that path out of every snapshot. It is saved in `~/.claude/.vault-backup.conf`, so the scheduled run keeps skipping it without the flag, and `status` lists what is left out. Only that exact path is skipped: a folder with the same name deeper in the vault is still backed up. `setup` refuses a path that is not in the vault, a wildcard, or a path outside the vault, so a typo cannot leave the folder in and a stray `*` cannot empty the archive.
+
+macOS and Linux only for now: `vault-backup.ps1` ignores the list.
+
+**Tested:** `scripts/test-vault-backup-roundtrip.sh` runs a real `setup --exclude` and then a flag-less `run` on a test vault, and lists both archives: the excluded paths are absent, the same-named folder deeper stays, and the three bad paths are refused. On `main` those cases fail. The test also caught a difference between the two `tar` programs: macOS `tar` matches `./Folder` at any depth, GNU `tar` only at the root. The script now anchors the path on macOS, so both behave the same.
+
+---
+
+## 2026-10-29: five hooks that looked only in ~/dev now read your code folder setting
+
+**Who this affects:** anyone who keeps their code repos somewhere other than `~/dev` and says so with `dev_root` in `~/.claude/dev-hygiene.json`.
+
+The cleanup scripts honored that setting, but five hooks had `~/dev` written into them and skipped every repo anywhere else without saying so. Two run on every install: the session-start notice about leftover session worktrees, and the warning before Claude reads or edits a stale checkout. The other three are not switched on by default: the checkpoint before a session ends, the end-of-session discoverability check, and the shipped-work capture.
+
+All five now ask one small resolver (`hooks/_lib/dev_root.py`) that follows the same order as the cleanup scripts: `ABS_DEV_ROOT`, then `dev_root`, then `~/dev`. It loads nothing heavy, so the warning that runs before each tool call stays fast. The two health hooks were checked too. They find the health service at `~/.claude/health-mcp` and the skill at its installed path, where a normal install puts both, so they did not need the change.
+
+**Tested:** `hooks/test_hooks_read_dev_root.py` points `dev_root` at a temporary folder and checks each of the five hooks follows it. It fails on `main` for all five.
+
+---
+
+## 2026-10-29: the disk cleanup also looks in ~/code, and checks the disk every 30 minutes
+
+**Who this affects:** anyone on macOS or Linux whose AI coding sessions make their own copies of a repo, above all Rust projects, where each copy's build output runs to several gigabytes.
+
+When the disk starts to run low, the daily job deletes build output (`node_modules`, `.venv`, Rust `target/`) from copies no session or build is using; the less space is left, the more recently used a copy can be. Two gaps let a disk fill anyway:
+
+- It looked in one folder: `dev_root` in `~/.claude/dev-hygiene.json`, or `~/dev` when that is not set, and the installer never sets it. Copies kept anywhere else were never cleaned. On one laptop the sessions kept theirs in `~/code`, and 180 GB piled up there in 3 days.
+- It ran once a day. Rust copies were measured arriving at about 60 GB a day, so a disk could fill between two runs.
+
+The build-output cleanup (`scripts/dev-build-reclaim.py`) now also covers `~/dev` and `~/code` when they exist, besides the configured folder, and judges each one against the free space of its own disk. A second scheduled job (launchd on macOS, cron on Linux) runs that cleanup alone every 30 minutes. While the disk has room it reads the free space and exits, so it does not wait for the machine to be idle or plugged in. Like the daily job, it first reports what it would delete, and deletes nothing until that report is a day old. The steps that delete branches and worktrees are unchanged: they still look only at the configured folder, once a day.
+
+The install screen says so, and the steps for leaving out the daily job now remove the 30-minute check too. Nothing changes on Windows, where the installer schedules neither job yet.
+
+**Tested:** new controls in `scripts/test_dev_build_reclaim.py`: [20] cleans idle copies under `~/dev` and `~/code` while the config names a third folder, and `--dev-root` still means that one folder alone; [21] shows the 30-minute check only reports on its first run and for a day after, deletes once that report is a day old, and deletes nothing on a disk with room. `scripts/test_auto_gc_default_on.py` installs the cron path twice against a stub `crontab` and expects one daily line plus one 30-minute line. `tests/integration/test_sandbox_cannot_reach_host_scheduler.sh` expects both launchd jobs to be written and loaded. Each of these fails on `main`.
+
+---
+
+## 2026-10-29: the no-backup warning says why Obsidian Sync does not count
+
+**Who this affects:** anyone who uses Obsidian Sync and still sees the "NO off-machine backup" warning at session start.
+
+Obsidian Sync normally uploads only while the Obsidian app is open. Notes Claude writes into your vault while the app is closed stay on your computer, sometimes for months, until you open the app again. So Sync is not counted as a backup, and the warning and `docs/BACKUP.md` now say why. The vault's own settings cannot tell either: Obsidian 1.14.5 switches its Sync plugin on by default, so `"sync": true` in `.obsidian/core-plugins.json` appears whether or not the vault was ever connected.
+
+---
+
+## 2026-10-28: running the installer a second time on a Mac no longer quits without a word
+
+**Who this affects:** anyone on a Mac who runs `bootstrap.sh` more than once. That includes everyone without Homebrew, because the installer's "TERMINAL STEP NEEDED" message asks them to paste `bash bootstrap.sh` into Terminal, which is a second run.
+
+After its first run the installer keeps a log at `~/.claude/.bootstrap.log`. On every later run it checks that log's size, trying the Linux form of `stat` first. A Mac's `stat` has no Linux form, so that check failed, and because the installer stops on any failed command it quit there: exit code 1, nothing printed, nothing installed. It had been this way since 2026-09-25 (#694), which fixed the same check for Linux. `scripts/auto-snapshot.sh` had the same line: on a Mac it still committed the snapshot, then exited with an error and never trimmed its log.
+
+Both reads now carry on when one form of `stat` is missing, and fall through to the Mac form as intended. Nothing changes on Linux.
+
+**Tested:** `tests/integration/test_bootstrap_log_rotation_stat.sh` now also re-runs the installer with a prior log under the machine's own `stat`. On macOS it fails against `main` (exit 1, no output) and passes with this change. The macOS CI job now runs it. `auto-snapshot.sh` was checked by hand in a throwaway vault on macOS: exit 1 before, 0 after, with the snapshot committed both times.
+
+---
+
+## 2026-10-28: the disk cleanup now reaches repo copies kept inside a folder
+
+**Who this affects:** anyone whose coding sessions keep repo copies in groups, such as `~/dev/batch/<copy>` or a coding agent's `<day>/<chat>/work/<copy>`, rather than one level under the dev root.
+
+The daily cleanup frees rebuildable build output (`node_modules`, `.venv`, `.next`, `.turbo`, Rust `target/`) from copies nobody has touched for a while. It judged each folder directly under the dev root as one copy. A folder holding 25 copies was therefore judged as one big copy: kept whole while any one of them was in use, and kept whole again once it held more files than the cleanup measures. On a 1 TB laptop that left 90 GB of idle build output under one such folder, a folder the cleanup never reached.
+
+The cleanup now looks inside a folder that has no git history of its own, up to four levels down, and judges each copy it finds on its own: an idle copy is cleaned and a busy neighbor is left alone. A folder without a copy inside is handled as before. It never looks inside `node_modules` or another build folder, where a git dependency can look like a copy.
+
+**Tested:** `scripts/test_dev_build_reclaim.py` gains control [19]: an idle and a busy copy in one folder, an idle copy four levels down beside a busy one, a git dependency inside `node_modules`, and a link that points outside the dev root. The idle-copy check fails against `main` and passes with this change, and every earlier control still passes. A dry run on the laptop above found 86 GB reclaimable across 22 copies idle for a day, up from 40 GB across 13.
+
+---
+
+## 2026-10-26: the memory-routing nudge stops firing on Windows installs whose memory is already in the vault
+
+**Who this affects:** anyone on Windows whose Claude Code project memory is linked into the vault, which the installer does through `scripts/link-agent-memory.py`.
+
+On Windows the installer links that memory folder into the vault with a directory junction, because a symlink there needs administrator rights or Developer Mode. The memory-routing guard (`hooks/warn-learning-to-tool-private-memory.py`) only treated a symlink as "already linked", and Python does not count a junction as a symlink. So on a correctly linked Windows install the guard read the vault-backed memory as private to one tool and, every time Claude saved a learning there, told it the note could not reach the shared brain. The note was already in the vault.
+
+The guard now uses the same test as the linker: a symlink, or on Windows a reparse point such as a junction. Nothing changes on macOS or Linux.
+
+**Tested:** `scripts/test-memory-routing-guard.sh` gains a Windows-only case that links the memory folder with a junction. On Windows 11 it fails against `main` (the guard nudges) and passes with this change, 6 passed and 0 failed. The existing symlink case now prints SKIP instead of failing when Git Bash's `ln -s` copies the folder, which it does on Windows without Developer Mode. Not covered: CI does not run this script, and the junction case runs only on Windows.
+
+---
+
+## 2026-10-26: people you write about without a link now count as journal mentions
+
+**Who this affects:** anyone whose journals name people in plain text ("lunch with Maya") instead of linking them (`[[Maya Torres]]`), and anyone who uses the insight engine's people findings: who is going cold, who shows up on good or bad days.
+
+Metadata extraction counted a journal as a mention of a person only when it held the exact link to that person's CRM note. Most journals name people without a link most of the time, so a colleague seen every week could show 0 mentions, and the insight engine then reported them as a high-priority contact going cold.
+
+A journal now also counts when it names the person in plain text: the note's file name, or any name in its `aliases:` (for example `aliases: [Maya, "my manager"]`). A link to one of those aliases, such as `[[Maya]]`, counts too. A day that already counted through a link is not counted again. These rules keep it from crediting the wrong person:
+
+- A name or alias that two CRM notes claim, such as two people with the alias "Sam", is not used for either of them. They still count through links.
+- An alias with a capital letter does not count inside a longer name: "Ana" does not count in "Ana Maria", "Rosa Ana" or "Ana de la Fuente". At the start of a sentence or a line the capital is grammar, so "Yesterday Ana called" counts. That means "Rosa Ana" as the first words of a sentence still counts for Ana. The same applies to a file name of one word, such as a note called "Ana". A file name of two or more words is the full name and is taken as written.
+- A name inside a link to another existing note does not count: `[[Ana Lima|Ana]]` is about Ana Lima.
+- Only whole words count, with the same capitals as written in the note: "Anabel" is not "Ana", and "my manager" counts as written.
+
+Names and aliases shorter than three letters are not looked for. If a contact's name is also an ordinary word that starts sentences, such as "Will" or "Hope", the count can run high. `PERSON_PLAIN_TEXT_MENTIONS=0` turns the plain-text count off and goes back to links only.
+
+**Tested:** `tests/integration/test_person_plain_text_mentions.sh` builds a small vault and runs the real extraction. 3 assertions fail on `main` and all pass with this change; `tests/integration/test_extractors_localized_vault.sh` still passes. On a real Spanish-language vault with 86 CRM notes and 124 journals, total mentions went from 364 to 849, and people with zero mentions from 38 to 28. The rules miss some real mentions: "Name de Company" reads as a longer name, and a link to a note that is not the person's (such as a chat log named after them) is not counted.
+
+---
+
+## 2026-10-26: /repurpose-talk now turns articles into posts too
+
+**Who this affects:** anyone who writes articles, or who reads an article worth reacting to, and wants social content out of it.
+
+`/repurpose-talk` only worked from a talk: a recording, a transcript, slides or a brain-dump. Now you can also hand it an article, by link or file, and say "break this into posts". It reads the whole article, then asks whose it is. If it's yours, the posts can quote it freely and the link goes in the first comment. If it's someone else's, every piece names the source and adds your own take, and it never quotes more than a sentence or two, so nothing reads as if you came up with someone else's idea.
+
+For each claim in the article it looks in your vault for something you lived that connects to it, and asks you when it finds nothing. Claims with no angle of yours get dropped, because a plain summary of someone else's article is the weakest kind of post. You get LinkedIn posts, carousels, short-video scripts and short-form notes, saved as `Article Repurpose - [Title] - YYYY-MM-DD.md` in your Writing folder.
+
+---
+
+## 2026-10-26: backups leave out code caches wherever they sit in the vault, not only at the top
+
+**Who this affects:** anyone using the vault backup (`scripts/vault-backup.ps1` on Windows, `scripts/vault-backup.sh` on Linux or Git Bash) whose vault holds scripts or small code projects below the top folder.
+
+The backup skips folders that are only machine leftovers and can be rebuilt: `__pycache__`, `node_modules`, `.venv`, test and linter caches. It only skipped them at the top of the vault. On Windows, every name on the list was turned into a path under the vault root before it reached robocopy, and GNU tar read the `./__pycache__` form the same way. These caches sit next to whatever code made them, so in a real vault they are almost always deeper down, in a scripts folder or a project folder, and every one of them went into the archive. On macOS the same names already matched at any depth, because bsdtar reads them that way.
+
+A plain name on the list now matches a folder of that name at any depth, on every system. An entry with a path in it, such as `.claude/worktrees`, still means that path under the vault root. Notes are not affected: the match is on whole folder names, so a note called `node_modules notes.md` is still backed up.
+
+**Tested:** a new `tests/integration/test_vault_backup_ps1_nested_excludes.ps1` runs a real `vault-backup.ps1 run` on a test vault and opens the archive. Under Windows PowerShell 5.1 on Windows 11, all four cases pass with this change; on `main` the nested `__pycache__`, `node_modules` and `.venv` are in the archive. `scripts/test-vault-backup-roundtrip.sh` gains the same nested case for `vault-backup.sh`, which fails on `main` with GNU tar and passes with this change. Not covered: the `.ps1` suite skips off Windows, because it needs robocopy, and neither suite is part of the CI gate. Under Git Bash the roundtrip suite needs `TAR_OPTIONS=--force-local`, because GNU tar reads `C:\...` as a remote host; with it, the two other failures it shows on Windows are also on `main`.
+
+---
+
+## 2026-10-24: a Spanish "cierra la cesion" now closes the session, and /diagnose reads a Spanish "Mapa del vault"
+
+**Who this affects:** anyone who talks to Claude in Spanish, or whose vault was set up in Spanish.
+
+In most of Latin America, and in parts of Spain, "sesión" and "cesión" sound the same, so people type "cierra la cesion" or "cerremos la cesión". The Spanish close pack only knew the `s` spelling, so those messages did nothing and the session stayed open. The close phrases now accept either spelling.
+
+"Cesión" is also a real word (an assignment or transfer), so a message like "cerremos la cesión de derechos del contrato" is about a contract, not about ending the conversation. It is treated like "cierra la sesión de la base de datos": not a close. The same goes for a cesión of contracts, credits, a portfolio, shares, quotas, debt, goods or property.
+
+`/diagnose` looked for the literal heading `## Vault Map` in your `CLAUDE.md`. A vault set up in Spanish names that section `## Mapa del vault`, so `/diagnose` warned that the map was missing, with the advice "Claude will create duplicate folders without it", on a vault that had one. Both `diagnose.sh` and `diagnose.ps1` now accept `## Mapa del vault` and `## Mapa de la bóveda` as well. A `CLAUDE.md` with no map section still gets the warning. Other languages are not covered yet.
+
+---
+
+## 2026-10-24: undoing the machinery move works again on Windows
+
+**Who this affects:** anyone on Windows who ran `scripts/relocate-machinery-sidecar.ps1` on a vault with an emoji in a folder name, such as `⚙️ Meta`, and later runs it with `-Rollback` to undo the move.
+
+The Windows PowerShell 5.1 fix that landed on 2026-10-22 (#741) runs the script's Python with `-I`, so a `json.py` planted in a shared temp folder cannot be imported. `-I` also makes Python ignore every `PYTHON*` environment variable, including the two the script sets so that Python writes UTF-8. On Windows, Python then writes its output in the console's codepage (cp1252), which has no emoji. When `-Rollback` read the move record and reached a `⚙️ Meta/...` path, Python stopped with an encoding error, and the script carried on as if the record were empty: it restored nothing, removed the record, and printed "Rollback complete: 0 restored, 0 already in place, 0 failed" with exit code 0. A rollback that should have reported INCOMPLETE reported success the same way.
+
+Python now runs with `-I -X utf8`. `-X utf8` is a command-line option, so `-I` keeps it, and the temp-folder protection stays.
+
+**Tested:** `scripts/test-relocate-machinery-sidecar.ps1` under Windows PowerShell 5.1: 53 of 53 pass with this change; on `main`, 48 pass and 5 fail, all in the rollback and failed-rollback cases. Not covered: CI runs this suite only under `pwsh` on Linux, where Python already writes UTF-8, so CI cannot see this bug.
+
+---
+
+## 2026-10-23: the note guard now blocks NVIDIA keys, Google OAuth client secrets, npm tokens and Backblaze B2 keys
+
+**Who this affects:** anyone with an NVIDIA build API key, a Google OAuth client of their own (for example from connecting Gmail and Calendar), an npm token or a Backblaze B2 key.
+
+The note guard stops Claude's file-editing tools from writing a live credential into a `.md` or `.txt` note, because notes get synced, committed and searched. It works from a fixed list, and every kind of credential added to the secret scanner after the guard was written was left off that list, with nothing to point out the gap. So NVIDIA keys, npm tokens and Backblaze B2 keys were recognized everywhere else and still went into notes without a word. Google's OAuth client secret, the value starting with `GOCSPX-` that Google shows when you create an OAuth client, was not recognized anywhere.
+
+All four are now blocked in notes. The Google client secret is also recognized by the other secret layers: it is scrubbed from a session's transcript when the session closes, and flagged if it shows up in command output. A transcript saved before this update is not re-read for it unless it changes.
+
+Nothing changes about where these keys belong. The dotfiles `nvidia.sh` reads its key from, a `client_secret.json`, and a connector's own settings are not notes, and writing a key there works as before. If one of these keys is already in a note, Claude can no longer rewrite that note, or edit the part that holds the key, until the key moves out of it.
+
+On Windows the guard waved through every write into a folder whose name has an emoji, such as `⚙️ Meta`, whenever Python read the hook's input with the console's codepage instead of UTF-8. It now reads UTF-8 on every system. Its message also stopped promising a per-write bypass that no tool call could use: it now says to keep the key in a keychain or a secrets file that is not a note, or to write a placeholder in its place.
+
+Google says a desktop app's client secret is not really secret, so why block it? Web-application clients get the same `GOCSPX-` prefix, Google says to keep theirs out of anywhere publicly accessible, and nothing in the value says which kind it is. A note is also never where a client secret needs to live.
+
+So the note guard cannot fall behind the scanner again, every credential pattern the scanner knows now has to be marked either "blocks in notes" or "does not, and here is why", and a test fails when a new one arrives without that decision. Three other checks keep their own lists and do not know these four kinds yet: the two that look for keys written straight into an MCP server's settings, and the secret-warn skill.
+
+---
+
+## 2026-10-15: Claude Code asks before it edits your files again
+
+**Who this affects:** anyone who installed or updated this skill before today. Its hooks answered Claude Code's own permission question with "allow" on every Write, Edit and MultiEdit and every shell command that none of its guards blocked, and an "allow" from a hook skips Claude Code's prompt for that call. So Claude Code stopped asking before it edited a file or ran a command, in every project. After this update it asks again in its default mode.
+
+The hooks now block a call or warn and otherwise make no decision, which leaves the question to Claude Code. Its permission mode and your own allow, ask and deny rules in its settings decide what it asks. Whether to let it stop asking is your choice to make there, not this install's. The auto-update rewrites the hook lines on its own; if you pinned your install or turned auto-update off, run the installer again. The install screen no longer has the line that said hooks approve edits and commands.
+
+What this does not change: deny paths. Every guard that blocked before still blocks the same way, and warnings still warn. One guard now blocks that never did: the skill-file check (`hooks/validate-skill-frontmatter.py`). The same fallback that answered "allow" was appended after its block, so Claude Code never applied the block. Now an edit that leaves a `SKILL.md`'s frontmatter missing or not closed is refused, and so is one whose fields have the wrong shape for the skill schema when PyYAML and jsonschema are installed for the hook's Python. Only `name` is required, `type` is optional, and frontmatter that PyYAML cannot parse is not refused, because Claude Code loads it. The refusal says what is wrong and that `SKILL_VALIDATION_BYPASS=1` skips it. No guard that blocks with exit code 2 changed: those were already wired to pass the code through, and no other hook that lost its fallback uses it.
+
+---
+
+## 2026-10-14: "cierra" on its own closes the session in Spanish
+
+**Who this affects:** Spanish speakers who end a session with the bare imperative: «cierra», «cerrá» (voseo), with or without a period or exclamation mark.
+
+The Spanish pack already closed on «cierra esta sesión», «cierro sesión» and «cerremos», but the one-word command matched nothing. The user typed «cierra», the session-close cascade never ran, and the close fell back to the manual protocol. Two `high_confidence` patterns now cover it, anchored to the whole message (`^cierra[!.\s]*$`, `^cerr[áa][!.\s]*$`), the same discipline as the anchored «ya está». So «cierra el archivo y seguimos» or «cerrá la pestaña de Chrome» still close nothing.
+
+`tests/integration/test_detect_closing_signal_es_guards.sh` gains four must-fire cases and three must-not-fire controls. The four new cases fail on the pack from before this change.
+
+## 2026-10-14: moving the machinery out of a cloud-synced vault works on Windows PowerShell 5.1 — and no longer kills the process it checks
+
+**Who this affects:** anyone on Windows who runs `scripts/relocate-machinery-sidecar.ps1` with the PowerShell that ships with Windows (5.1), and anyone on Windows whose relocation checks for live Claude sessions (the `.ps1`, or the `.sh` under Git Bash with a Windows Python).
+
+Five things broke on Windows PowerShell 5.1. PowerShell 7 (`pwsh`, which CI runs) does not show the first four, which is why every check stayed green:
+
+1. **A native command that printed one line to stderr stopped the whole script.** Under `$ErrorActionPreference = "Stop"`, PS 5.1 turns a redirected stderr line into a terminating error, and the pipeline stop can kill the command mid-write. On the machine where this was found, `git worktree repair` died while rewriting the vault's `.git` file and left `invalid gitfile format`. The git, Python and cloud-sync probes now run inside a small `Invoke-Native` wrapper that sets the preference back to `Continue` for that one call.
+2. **Python code passed with `-c` arrived mangled.** PS 5.1 does not escape embedded double quotes when it builds a native command line, so `if os.name == "nt"` reached Python as `if os.name == nt` and raised a `NameError`. `Invoke-Py` now writes the code to a temp file and runs that.
+3. **OneDrive placeholders read as links.** Files-On-Demand stamps ordinary folders with a cloud reparse tag, so `Test-ReparsePoint` reported never-moved folders as "already relocated". It now counts only the two link kinds the script creates (junction, symbolic link).
+4. **A vault with no git repo was refused.** `return @()` unrolls to `$null` through the pipeline, and `$null` means "the probe failed". It now returns `,@()`.
+5. **The live-session check could terminate an unrelated process.** On Windows `os.kill(pid, 0)` is not a probe: it calls `TerminateProcess`, and the pid in the session lock is the short-lived hook's pid, so it hit whatever process Windows had since given that number. Both the `.ps1` and the `.sh` now ask Windows for a query handle (`OpenProcess` + `GetExitCodeProcess`) and keep `os.kill(pid, 0)` for POSIX. `scripts/gh-safe.py` already avoids this for the same reason.
+
+**Tested:** `scripts/test-relocate-machinery-sidecar.ps1` run under Windows PowerShell 5.1 (pointed at `powershell.exe` instead of `pwsh`): 22 of 22 pass with this change; the version on `main` crashes before the first assertion. Not covered: CI does not run the suite under 5.1, so nothing stops these from coming back.
+
+---
+
 ## 2026-10-05: the maintenance installer leaves your launchd job alone under a different HOME
 
 **Who this affects:** anyone who runs this repo's tests on a Mac whose shell exports `VAULT_ROOT`, and anyone on a Mac who runs the daily-maintenance installer (`scripts/install-vault-daily-maintenance.sh`, directly or through the hook installer) under a `HOME` that is not the home directory their account's user record names: a `HOME` set by hand, say, or the same folder spelled with different capitals. The first group no longer reaches their real job. For the second, the job is now written but not loaded, and the installer says so.
@@ -72,6 +488,36 @@ The startup version check asked whichever `claude` your PATH found first, so it 
 The check now asks the Claude Code process that started the session, and the line it prints says which file it asked (or that it fell back to PATH, and why). Its saved answer is kept per binary, so one copy's reading is not shown to a session running another. The one exception is a labeled fallback: when the running copy will not say its version, the copy on PATH is measured instead and that reading is saved for both. Upgrading the copy a session runs, or the copy on PATH, shows up straight away instead of after six hours. The upgrade hint names the install's own `--prefix`, because a plain `npm i -g` installs under whichever node comes first on PATH. When the copies it can find (on PATH and on each LaunchAgent's PATH, skipping any relative entry; in the usual install folders; and the newest desktop copy) are not all the same version, it prints one line naming the copies and their versions (up to eight). When they agree, it prints nothing, and a copy whose version it cannot read never counts as a different version. The `claude --version` runs are time-limited (this needs perl or `timeout`, which nearly every machine has): ten seconds each for the running copy and the PATH copy, five seconds each (twenty in all) for the copies the comparison checks, and thirty seconds for the whole comparison. The GitHub requests a refresh makes have no time limit, as before.
 
 The Python helper `scripts/_claude_router.py` had the same blind spot: when `claude` was not on PATH it tried one hardcoded node-version folder, which exists on exactly one machine. It now looks at every `~/local/node-*/bin/claude` plus the usual install folders and uses the newest, reading each version from the package file beside it without running it.
+
+---
+
+## 2026-10-02: one session's close no longer counts for another session
+
+**Who this affects:** anyone running more than one Claude Code session on the same vault, with the session-close cascade installed (`session-close-runner.sh` in your vault's `scripts/` folder).
+
+When a session closes, the close check (`verify-session-close-cascade.py`) asks three things. One of them is whether the close runner ran in the last 30 minutes. It answered that by reading one shared report file that every run overwrote. So if session B ran the runner, session A could close without ever running it, and the check let A through. A's notes and decision log were then not refreshed, and nothing said so.
+
+Now the close instructions run the runner with the session's own id (`--session <id>`). The runner writes a report for that session alone, and the check reads only that session's report. B's run no longer counts for A, and when A is blocked, the message gives the exact command to run, with the runner's full path and the id. (It used to give a path relative to the vault, which from a worktree could run that worktree's older copy of the runner, so following the instruction never cleared the block.)
+
+Two cases still use the shared report. A session that has no id uses it, as before. So does a vault whose copy of the runner is older than this change: that copy cannot write a per-session report, so requiring one would block every close until the vault's scripts update. Your next update (or `scripts/sync-vault-scripts.sh`) brings the new runner into the vault, and from then on each session needs its own run. The runner also now honors `ABS_RUNNER_REPORT`, the variable the check already read to find the report, so the two always look in the same place.
+
+`hooks/test_close_gate_runner_per_session.py` runs the real runner and the real check as two sessions. It covers A being blocked when only B ran, A passing once it ran too, and the exact command the close instructions inject. It also turns red if the per-session report or the runner's marker for it is removed.
+
+---
+
+## 2026-10-02: with a `python3` wrapper on PATH, the vault scripts never installed
+
+**Who this affects:** anyone running a Claude Code plugin that puts its own `python3` wrapper on PATH — the trailofbits modern-python plugin is the common one. Mac and Linux both.
+
+`sync-vault-scripts.sh` is what copies the helper scripts into your vault. Before it can do that it has to find a working Python 3, so it walks a short list of candidates — `python3`, `python`, `py` — and keeps the first one that actually reports version 3.
+
+A plugin wrapper breaks that list in a way the list was never built for. The wrapper is named `python3` and it sits on PATH, so it looks like a real candidate. Call it and it refuses outright: *"Use `uv run python3 ...` instead."* Same for `python`. And `py` does not exist off Windows. All three candidates fail, and the script ends up with no interpreter at all, so it can neither read your vault's location from settings nor run the resolver that finds your Meta folder.
+
+It then reported "no vault resolved" or "no Meta folder", called that non-fatal, and exited 0. Success, as far as anything watching it could tell. The automatic sync after an update and the journal-guard repair both run it with `--quiet`, so there it printed nothing at all. Nothing had been installed. `journal-preflight.py` in particular never reached the vault, which left the /journal Step 0 guard asking for a script that was not there — unsatisfiable, so `JOURNAL_CONTEXT_BYPASS=1` became routine and the guard quietly stopped guarding.
+
+The list now reaches past the wrapper. It tries `AI_BRAIN_PYTHON` first if you set it, then `python3`, `python` and `py` as before, then the version-suffixed names (`python3.15` down to `python3.9`), which a wrapper does not ship, and last the usual install locations (`/opt/homebrew/bin/python3`, `/usr/local/bin/python3`, `/usr/bin/python3`), skipping any that do not exist. A Mac whose only real Python is the system one is covered too. If the `AI_BRAIN_PYTHON` you set does not work, a sync you run yourself now says so instead of quietly moving on.
+
+The probe also runs a real file now instead of `python3 -c`. Some wrappers forward `-c` to the genuine interpreter and refuse only a script path, and this script needs a script path — so a `-c` probe would happily accept a wrapper that then fails on the one call it was chosen for. If no temporary file can be written for that probe, it checks without one rather than giving up, and a sync you run yourself says so.
 
 ---
 
@@ -1083,6 +1529,21 @@ The safety-net hooks that double-check a session actually got saved before letti
 **New tests:** `tests/integration/test_detect_closing_signal_repo_aware_vault.sh` and `tests/integration/test_verify_cascade_repo_aware_vault.sh` — both include a negative control that fails against the old behavior and passes against the fix.
 
 **What you should do:** nothing. The SessionStart auto-update flow picks this up on your next session (or `git pull` manually in `~/.claude/skills/ai-brain-starter/` to grab it immediately).
+
+---
+
+## 2026-06-30: Google Health connector replaces the retiring Fitbit sync
+
+Google is shutting down the Fitbit Web API and Google Fit REST API from **September 2026** — the pipes that fed `health_import_fitbit`. The replacement is the **Google Health API**, Google's new unified cloud health surface (Fitbit + Pixel Watch + third-party devices, one OAuth2 REST API).
+
+What changed:
+
+- **New tool `health_import_google_health(start, end)`** pulls all your daily metrics — steps, distance, active + basal energy, active minutes, floors, heart rate, resting HR, HRV, SpO2, respiratory rate, VO2max, weight, body fat, height, blood glucose — plus sleep stages, and files them into the same store as Apple Health so your recovery/sleep scores and `/coach` work unchanged.
+- **`health_import_fitbit` still works but is deprecated** — it now quietly runs through the Google Health API so any scheduled sync you set up keeps flowing past the Sept 2026 cutoff. Migrate when convenient.
+- **Setup guide:** run `health_vendor_setup_guide('google_health')` for the full Google Cloud + OAuth walkthrough.
+- **One thing to watch:** while your Google OAuth app is in "Testing" status, Google expires the login every **7 days**, which would break daily auto-sync weekly. Publish the app to Production (one click on the consent screen) and it stops. The connector's health check tells you plainly when this has happened.
+
+Note: Google *Health Connect* (the on-phone Android store) is a different thing with no cloud API — it can't be synced from here. The Google Health API is the cloud path, and it's what this uses. Workouts, ECG, and nutrition are a planned follow-up.
 
 ---
 
@@ -2313,8 +2774,6 @@ Two alternatives considered and rejected:
 Per the operator's `Build Standards.md` + `MCP Build Runbook.md` runbooks (vault-internal). Today's build pass codified two new lessons in those runbooks (Lesson #22: read both runbooks BEFORE briefing parallel agents; Lesson #23: shared utils + integration test as Day-1 deliverables, not follow-up).
 
 Applied during this build: shared utilities extracted (`skills/_shared/connector_utils.py` saved 321 net lines across six skills); idempotent connectors verified; schema validation hooks at write time; personal-data scrub gate clean across all 56 new files; no em dashes; cross-type frontmatter contract populated on every connector write; integration test shipped as a deliverable.
-
-PRD: ChatPRD UUID `97b2c7ad-4c31-46d5-aa49-457006b47ba3`.
 
 ### What's preserved
 

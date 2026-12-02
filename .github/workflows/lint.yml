@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
@@ -83,8 +83,11 @@ jobs:
       # where the same --fail-on high command exits 1 on a box that has
       # PyYAML). The auditor now exits 2 when it cannot parse, so this install
       # is what keeps those steps meaningful rather than merely quiet.
-      - name: install PyYAML (guards that parse YAML or frontmatter need it)
-        run: python3 -m pip install --user pyyaml
+      #
+      # jsonschema rides along: scripts/test_hooks_json_never_answers_allow.py runs
+      # the skill validator's schema branch, and fails (it never skips) without it.
+      - name: install PyYAML and jsonschema (guards that parse YAML or frontmatter need them)
+        run: python3 -m pip install --user pyyaml jsonschema
 
       # ---- instant checks first (byte / JSON scans, no tooling) -------------
 
@@ -706,7 +709,8 @@ jobs:
       CI_COST_DELIBERATE: >-
         Only surface proving bash 3.2 parsing; the guarantee must hold on every
         change and a real unrunnable-test bug shipped through this gap before
-        the job existed. Syntax-only, so it is the cheapest form of the check.
+        the job existed. Syntax-only, so it is the cheapest form of the check,
+        plus one seconds-long BSD-stat re-run test no Linux runner can prove.
     # macOS ships bash 3.2.57 at /bin/bash -- the last GPLv2 release -- and that
     # is the ONLY bash on an unmodified Mac. This repo's install path is a
     # supported dev environment there, so every .sh here has to PARSE under it.
@@ -729,8 +733,9 @@ jobs:
     # Fix when this fails: write the heredoc to a file first, then run the file,
     # so the heredoc is not nested inside a command substitution.
     #
-    # Syntax-only (`-n`). Running the suite on macOS is a separate, larger
-    # question; parsing is the cheap floor, and it is the floor that broke.
+    # Syntax-only (`-n`), plus one behavioral test for BSD `stat` (last step).
+    # Running the suite on macOS is a separate, larger question; parsing is the
+    # cheap floor, and it is the floor that broke.
     # No untrusted user input is referenced in any run: command.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -761,10 +766,34 @@ jobs:
             fi
           done < <(find . -name '*.sh' -not -path './.git/*' -not -path './node_modules/*')
           exit $fail
+      - name: bootstrap.sh re-run with a prior log (BSD stat)
+        # BSD `stat` only exists on a real Mac; bootstrap.sh died silently on
+        # every macOS re-run while Linux stayed green. Positive control first:
+        # if `stat -c` works here, this step would prove nothing.
+        run: |
+          if stat -c %s /dev/null >/dev/null 2>&1; then
+            echo "::error::stat -c works on this runner, so it cannot prove the BSD path."
+            exit 1
+          fi
+          /bin/bash tests/integration/test_bootstrap_log_rotation_stat.sh
+      - name: session-close load gate under a comma-decimal locale (macOS sysctl + awk)
+        # ubuntu-latest has no fr/de/es locale, so there this test prints SKIP for the
+        # comma-locale leg. A Mac ships them; fail if the leg did not actually run here.
+        run: |
+          # `|| rc=$?`: under the runner's bash -e a bare failing capture would exit
+          # before the printf, and the FAIL text would never reach the log.
+          rc=0; out="$(/bin/bash tests/integration/test_resource_aware_session_close.sh 2>&1)" || rc=$?
+          printf '%s\n' "$out"
+          [ $rc -eq 0 ] || exit $rc
+          if printf '%s\n' "$out" | grep -q '^SKIP: no comma-decimal locale'; then
+            echo "::error::the comma-locale leg was skipped on macOS, so it proves nothing here."
+            exit 1
+          fi
 
   ci:
     name: ci gate (py_compile + unit + integration tests)
-    runs-on: ubuntu-latest
+    # Pinned: setup-python has no Python 3.9 for Ubuntu 26.04, which ubuntu-latest became on 2026-11-07 (tickets#6030).
+    runs-on: ubuntu-24.04
     # The repo's unit/type gate, consolidated into ONE command - scripts/ci.sh -
     # so this workflow and the local pre-push gate (~/.local/bin/ci-test, which
     # resolves this repo to mode=canon) run the EXACT same thing and cannot drift.
@@ -788,7 +817,7 @@ jobs:
     # No untrusted user input is referenced in any run: command.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.9"
       - name: configure git identity (integration tests create temp repos)

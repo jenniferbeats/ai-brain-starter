@@ -236,6 +236,20 @@ def leg_decision() -> None:
     check("A swap alone never denies at pressure level 1", not crit(swap_used=12 * 2 ** 30))
     linux = lambda avail: mod._memory_critical({"platform": "linux", "MemTotal": 100, "MemAvailable": avail})[0]  # noqa: E731
     check("A the Linux arm: MemAvailable under 10% denies, 50% does not", linux(9) and not linux(50))
+    # A comma-decimal locale prints sysctl numbers with commas; both spellings must read the same.
+    dot = "total = 5120.00M  used = 3999.94M  free = 1120.06M  (encrypted)"
+    comma = "total = 5120,00M  used = 3999,94M  free = 1120,06M  (encrypted)"
+    try:
+        same = mod._parse_swap_used(comma) == mod._parse_swap_used(dot) == 3999.94 * 2 ** 20
+    except ValueError as exc:
+        same = False
+        dot = f"{dot} -> {exc}"
+    check("A swap parses with a comma or a dot decimal, to the same bytes", same, dot)
+    try:
+        loads = (mod._parse_load1("{ 3,23 2,39 1,76 }"), mod._parse_load1("{ 3.23 2.39 1.76 }"))
+    except (AttributeError, ValueError) as exc:
+        loads = (str(exc),)
+    check("A load1 parses with a comma or a dot decimal", loads == (3.23, 3.23), str(loads))
     sig = _load("heavy_admission_a_reader").read_signal()  # the REAL reader, on this host
     check("A the real memory reader parses this host", sig["platform"] != "darwin" or sig["ram"] > 0, str(sig))
     check("A the real reader parses this host's load and CPUs",
@@ -262,6 +276,13 @@ def leg_load() -> None:
     try:
         mod.read_signal = at(20.0)
         check("O ci-test's CI_PARITY_LOAD_RATIO moves this limit too", _admit(mod, "next build")[0] == 2)
+    finally:
+        os.environ.pop("CI_PARITY_LOAD_RATIO", None)
+    os.environ["CI_PARITY_LOAD_RATIO"] = "1,5"  # typed by a user in a comma locale
+    try:
+        mod.read_signal = at(15.0)
+        rc, out, _fires = _admit(mod, "next build")
+        check("O a comma-decimal ratio (1,5) is read as 1.5, not an error", rc == 2 and "limit 15 on 10 CPUs" in out, out)
     finally:
         os.environ.pop("CI_PARITY_LOAD_RATIO", None)
     mod.read_signal = at(400.0)
@@ -381,6 +402,10 @@ def leg_git_push() -> None:
     try:
         heavy = _repo_with_hook(tmp, "#!/bin/sh\nexec pnpm verify\n")
         light = _repo_with_hook(tmp, "#!/bin/sh\necho ok\n")
+        # tickets#5661: a hook that only MENTIONS a marker in comments is light; one that runs it,
+        # even with a trailing comment, is heavy.
+        commented = _repo_with_hook(tmp, "#!/bin/sh\n# this hook used to run the full `pnpm verify` here\n  # tsc too\necho ok\n")
+        trailing = _repo_with_hook(tmp, "#!/bin/sh\npnpm verify  # the quality bar\n")
         none_ = _repo_with_hook(tmp, None)
 
         mod._count_running = lambda cls, snap: 1  # "a verify" already at cap
@@ -409,6 +434,10 @@ def leg_git_push() -> None:
               mod.admit(f"git -C {heavy} push && pnpm build", str(nonrepo)) == 2)
         mod.read_signal = old_signal
         check("G a light pre-push hook admits", mod.admit("git push", light) == 0)
+        check("G a hook that names pnpm verify only in comments admits (tickets#5661)",
+              mod.admit("git push", commented) == 0)
+        check("G a hook that runs pnpm verify before a trailing comment, at cap, denies",
+              mod.admit("git push", trailing) == 2)
         check("G no pre-push hook admits", mod.admit("git push", none_) == 0)
         check("G --no-verify admits regardless of the hook", mod.admit("git push --no-verify", heavy) == 0)
         check("G an unresolvable repo (no cwd) admits", mod.admit("git push", None) == 0)

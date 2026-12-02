@@ -60,26 +60,19 @@
 #                           so an edit to any of them reds this gate.
 #                           A dedicated lint.yml 'utf8-console-guard' job is
 #                           authoritative in CI; here it runs locally (pure stdlib).
-#   (e2) Hook block-protocol - scripts/check-hook-block-protocol.py fails a hook
-#                           registered with the allow-fallback wrapper
-#                           (`... || echo '{...permissionDecision:allow}'`) that
-#                           blocks by exiting non-zero: the `||` fires on ANY
-#                           non-zero exit, so the block is rewritten into an
-#                           ALLOW and the guard is structurally unable to say no
-#                           (#405). Pure stdlib.
 #   (e3) VAULT_ROOT reads - scripts/check-vault-root-reads.py fails code that
 #                           reads the VAULT_ROOT env var outside a sanctioned
 #                           resolver. A globally-exported VAULT_ROOT names ONE
 #                           vault: unset, the usual ~/vault default makes a guard
 #                           inert on every vault not named "vault"; set, it
 #                           overrides the vault the caller meant. Same
-#                           SILENT-NO-OP family as (e)/(e2); pure stdlib.
+#                           SILENT-NO-OP family as (e); pure stdlib.
 #   (e4) home-hook deploy - scripts/check-home-hook-deploy.py fails when hooks.json
 #                           wires a hook from ~/.claude/hooks/ that no route ever
 #                           copies there. The `[ -f ]` guard on those commands makes
 #                           a never-deployed hook look identical to one the user
 #                           switched off, so it never fires and nothing says so.
-#                           Same SILENT-NO-OP family as (e)/(e2)/(e3); pure stdlib.
+#                           Same SILENT-NO-OP family as (e)/(e3); pure stdlib.
 #   (e5) subprocess decode - scripts/check-utf8-subprocess.py is the READ half of (e).
 #   (e6) py3.9 annotation parity - scripts/check-py39-annotations.py fails `X | None`
 #        without `from __future__ import annotations`. This job pins 3.9, where that
@@ -127,6 +120,12 @@
 #                           repo - every install of THIS repo read "handled
 #                           elsewhere" and got nothing. Self-test first, then the
 #                           fleet. Pure stdlib.
+#   (e11) install screens - scripts/install-screen.py fails when a committed screen
+#                           (install/screen/) differs from what the installer's own
+#                           functions render. A hook added to hooks.json without
+#                           `python3 scripts/install-screen.py --write` leaves every
+#                           screen stating the old count, and the screen is the
+#                           consent the assistant asks for. Pure stdlib.
 #   (f) Python unit tests - the scripts/test_*.py stdlib suites (the claude-router
 #                           structured-envelope gate, the graph-liveness
 #                           STAMP-GREEN-WHILE-GONE guard). Gate (a) py_compiles them,
@@ -202,13 +201,17 @@ if [ -z "$(git config user.email 2>/dev/null || true)" ]; then
   export GIT_COMMITTER_NAME="ci" GIT_COMMITTER_EMAIL="ci@example.com"
 fi
 
-# PyYAML. The metadata extractors and the insight engine `import yaml`, and
-# test_extractors_localized_vault runs them end to end; setup-python ships
-# without PyYAML, so on the runner that suite would SKIP forever.
-if [ -n "${GITHUB_ACTIONS:-}" ] && ! python3 -c "import yaml" >/dev/null 2>&1; then
-  python3 -m pip install --user --quiet pyyaml >/dev/null 2>&1 \
-    || python3 -m pip install --quiet pyyaml >/dev/null 2>&1 \
-    || echo "    (PyYAML install failed; test_extractors_localized_vault will SKIP)"
+# PyYAML and jsonschema, in CI only. The metadata extractors and the insight engine
+# `import yaml`, and test_extractors_localized_vault runs them end to end; setup-python
+# ships without PyYAML, so on the runner that suite would SKIP forever. jsonschema is
+# the skill validator's second dependency: scripts/test_hooks_json_never_answers_allow.py
+# runs its schema branch and FAILS (it never skips) without both. On a contributor's
+# machine nothing is installed: the extractors test finds an interpreter that has yaml
+# or says SKIP, but that leg needs both in the interpreter that runs it.
+if [ -n "${GITHUB_ACTIONS:-}" ] && ! python3 -c "import yaml, jsonschema" >/dev/null 2>&1; then
+  python3 -m pip install --user --quiet pyyaml jsonschema >/dev/null 2>&1 \
+    || python3 -m pip install --quiet pyyaml jsonschema >/dev/null 2>&1 \
+    || echo "    (PyYAML/jsonschema install failed; test_extractors_localized_vault will SKIP and the skill-validator leg will FAIL)"
 fi
 
 # On a local machine whose python3 lacks PyYAML, test_untrusted_ingest_guard
@@ -302,7 +305,7 @@ INTEGRATION_TESTS=(
   test_session_coordination_guards
   test_gh_safe_session_coordination
   test_cd_worktree_guard_wiring
-  test_trust_prompt_preframing
+  test_install_consent_contract
   test_onboarding_wrong_surface_and_nudge
   test_post_update_email_ask
   test_installer_retires_email_gate
@@ -321,6 +324,7 @@ INTEGRATION_TESTS=(
   test_bootstrap_omits_vault_hooks
   test_bootstrap_archive_entry
   test_bootstrap_brew_terminal_step
+  test_bootstrap_intel_no_homebrew
   test_bootstrap_optional_packs_soft_fail
   test_bootstrap_corporate_profile
   test_bootstrap_userspace_fallback
@@ -328,6 +332,8 @@ INTEGRATION_TESTS=(
   # Windows half of the same bug (#290): bootstrap.ps1 tested the single name
   # `python`, never the `py -3.x` launcher, so a box with 3.12 read as no-Python.
   test_bootstrap_ps1_python_discovery
+  # 8.3 short-path aliases of TEMP / LOCALAPPDATA (tickets#7337).
+  test_bootstrap_ps1_long_paths
   # Windows leg of ARTIFACT-WITHOUT-ACTIVATION: bootstrap.ps1 installed the
   # skills but never commands/*.md, so no slash command existed on Windows.
   test_bootstrap_ps1_slash_commands
@@ -385,6 +391,7 @@ INTEGRATION_TESTS=(
   test_context_budget_measure
   test_connector_liveness_watchdog
   test_connector_liveness_surface
+  test_dependabot_alert_surface
   test_granola_sync_offline
   test_granola_core_shared
   test_agent_memory_link
@@ -397,6 +404,7 @@ INTEGRATION_TESTS=(
   # These existed on disk, passed locally, and never ran in CI.
   test_detect_closing_signal_strict_guards
   test_detect_closing_signal_es_guards
+  test_diagnose_localized_vault_map_heading
   test_detect_closing_signal_utf8_stdin
   test_journal_index_localized_dir
   test_inject_meeting_workflow_truncation_flag
@@ -520,6 +528,12 @@ INTEGRATION_TESTS=(
   # to stdout and never writes the log, so a "(dry-run)" header IN the log was
   # unreachable except as a mislabel.
   test_sync_vault_scripts_dryrun_label
+  # A python3/python WRAPPER first on PATH (a Claude Code plugin ships one) left
+  # sync-vault-scripts.sh with no interpreter, so it installed nothing and still
+  # exited 0, silently under the --quiet its automated callers pass. Pins the
+  # file probe, the versioned + install-location ladder, AI_BRAIN_PYTHON as one
+  # path, and the stdin fallback when no probe file can be written.
+  test_sync_vault_scripts_shimmed_python
   # At-rest leg of the sync-clobber class. test_vault_script_sync.sh section 1b
   # PREVENTS a manifest gap; this detects vaults already damaged, plus the case
   # closure cannot see — a committed local patch silently overwritten by the sync
@@ -614,6 +628,14 @@ INTEGRATION_TESTS=(
   # must-fire twin (same words, last line / short prompt), so a change that
   # mutes the detector cannot pass; 13 assertions fail on the pre-fix hook.
   test_detect_closing_signal_length_gate
+  # Close detector, negation (2026-10-31): the detector matched the close PHRASE
+  # and never looked at the words in front of it, so "don't close this session"
+  # (a custom phrase, or the shared `close (this|the) session` pattern) fired the
+  # full cascade for someone who had just said the opposite. Every must-not-fire
+  # assertion has a must-fire twin, including the English "no thanks, that's
+  # all" that the Spanish "no" must never swallow; 20 assertions fail on the
+  # pre-fix hook.
+  test_detect_closing_signal_negation
   test_team_broadcast_install_gap
   # Floor name -> number map (2026-08-16): the journal extractor hand-kept the
   # pre-expansion 17-level English map while the framework has 34 floors with
@@ -630,6 +652,13 @@ INTEGRATION_TESTS=(
   # it); says SKIP and exits 0 when no interpreter has it, and the CI-only
   # bootstrap near the top of this script installs it so CI never takes that path.
   test_extractors_localized_vault
+  # person.py counted a journal as a mention only through the exact wikilink, so
+  # people written by name or alias read as 0 mentions and fed the "going cold"
+  # finding. Asserts the plain-text pass and its guards (an alias two notes
+  # claim, an alias inside a longer name or on a link to another note, whole
+  # words only) plus the PERSON_PLAIN_TEXT_MENTIONS=0 switch; 3 assertions fail
+  # on the pre-fix person.py. Needs PyYAML, same SKIP rule as the suite above.
+  test_person_plain_text_mentions
   # claude_performance_digest.py divided each project's turns by total_turns
   # unguarded, and a session with no assistant record still gets a row, so a
   # window where no session had one crashed the weekly run before it wrote the
@@ -1292,25 +1321,14 @@ echo "==> (e1b) baseline burn-down headers: $PY scripts/_baseline_sections.py --
 # visible in the gate output instead of being indistinguishable from a pass.
 "$PY" scripts/_baseline_sections.py --check-all scripts
 
-# ---- (e2) Hook block-protocol ----------------------------------------------
-# scripts/check-hook-block-protocol.py fails a hook that is registered with the
-# allow-fallback wrapper (`... || echo '{...permissionDecision:allow}'`) but
-# blocks by exiting non-zero. That `||` fires on ANY non-zero exit, so such a
-# hook is rewritten into an ALLOW: present, registered, auditable, and unable to
-# block anything. Caught live on validate-handoff-frontmatter.py (#375) -- the
-# WIRED-BUT-NEUTERED sibling of ARTIFACT-WITHOUT-ACTIVATION. Pure stdlib, so it
-# always runs here.
-echo "==> (e2) hook block-protocol: $PY scripts/check-hook-block-protocol.py"
-"$PY" scripts/check-hook-block-protocol.py
-
 # ---- (e2b) Hook activation --------------------------------------------------
 # scripts/check-hook-activation.py fails a hook that ships in hooks/ but is wired
 # in NO activation channel (dormant on every install), and a hook we DO wire that
 # the installer does not own (a re-install duplicates a hand-wired copy instead of
 # replacing it, and verify_paths_on_disk() skips it). Three guards shipped dormant
 # before this existed: MYC-1017, MYC-1031, and MYC-782 / #371.
-# The ARTIFACT-WITHOUT-ACTIVATION half of the family whose WIRED-BUT-NEUTERED half
-# is (e2) and whose wired-but-never-deployed half is (e4). Pure stdlib.
+# The ARTIFACT-WITHOUT-ACTIVATION half of the family whose wired-but-never-deployed
+# half is (e4). Pure stdlib.
 # scripts/check-exit-contract.py fails a tracked non-test CLI under scripts/
 # that carries no exit-contract marker, an ENFORCING file with no non-zero exit
 # token, or an ADVISORY/NOT-A-CHECKER file whose reason is too short to be a
@@ -1382,7 +1400,7 @@ echo "==> (e2b) hook activation: $PY scripts/check-hook-activation.py"
 # ~/vault (inert on every vault not literally named "vault"), SET it overrides
 # the vault the caller actually meant. hooks/validate-handoff-frontmatter.py
 # shipped that way and was inert on every install (#375/#404) -- the same
-# SILENT-NO-OP family as (e) and (e2). Twin of the naive *Meta glob ban
+# SILENT-NO-OP family as (e). Twin of the naive *Meta glob ban
 # (scripts/check-meta-resolution.sh, a lint.yml step). The pre-existing
 # population is byte-pinned in scripts/vault-root-read-baseline.txt, so a NEW or
 # EDITED file fails while the backlog burns down. Pure stdlib, always runs here.
@@ -1397,7 +1415,7 @@ echo "==> (e3) vault-root reads: $PY scripts/check-vault-root-reads.py"
 # turned off. pre-write-settings-lint.py, lint-claude-settings.py and
 # check-claude-code-version.sh shipped that way -- wired in 11 places on a real
 # settings.json, present on disk 0 times, and reported OK by the installer's own
-# verification. Same SILENT-NO-OP family as (e), (e2) and (e3). Pure stdlib.
+# verification. Same SILENT-NO-OP family as (e) and (e3). Pure stdlib.
 echo "==> (e4) home-hook deploy: $PY scripts/check-home-hook-deploy.py"
 "$PY" scripts/check-home-hook-deploy.py
 
@@ -1483,6 +1501,16 @@ echo "==> (e9) defer targets: $PY scripts/check-defer-targets.py"
 "$PY" scripts/check-defer-targets.py --self-test >/dev/null
 "$PY" scripts/check-defer-targets.py
 
+# ---- (e11) Install screens -------------------------------------------------
+# The screens the assistant shows before the one yes are rendered from the
+# installer's own hook wiring (scripts/install-screen.py), so a hook added to
+# hooks.json makes every committed screen state the wrong count until they are
+# regenerated. The same check runs inside scripts/test_install_screen.py in (f);
+# calling it here says so first, in one line, with the command that fixes it.
+# Pure stdlib, always runs here.
+echo "==> (e11) install screens: $PY scripts/install-screen.py"
+"$PY" scripts/install-screen.py
+
 # ---- (f) Python unit tests (scripts/ + hooks/ + tests/) --------------------
 # Every Python unit suite in the repo, run under the SAME interpreter as the rest
 # of the gate. Gate (a) py_compiles them (proves they parse); this proves their
@@ -1566,11 +1594,20 @@ PY_DIRECT=(
   hooks/test_secret_patterns_fp_filter.py
   hooks/test_secret_patterns_nvidia.py
   hooks/test_secret_patterns_anthropic.py
+  hooks/test_secret_patterns_google_oauth.py
+  # block-secret-in-note's own test surface. Runs the guard as a subprocess
+  # under the hook contract, behind an AWS positive control, and fails when a
+  # registry pattern has no block or detect-only decision: the gap that let
+  # nvidia-api-key, npm-access-token and backblaze-b2-app-key into notes.
+  hooks/test_block_secret_in_note.py
   hooks/test_check_fabricated_verification.py
+  hooks/test_validate_calendar_timezone.py
   hooks/test_warn_chained_state_command.py
   hooks/test_footprint_aggregate_bloat.py
   hooks/test_footprint_disk_floor.py
   hooks/test_unpushed_drift_surface.py
+  # Hooks that once hardcoded ~/dev read the configured dev root instead.
+  hooks/test_hooks_read_dev_root.py
   # Was hooks/_lib/standing_report.test.py and ran in NO job for its whole
   # life: both collectors and the dormant-suite invariant above glob
   # hooks/test_*.py + tests/test_*.py, so a suite under _lib/ named
@@ -1717,6 +1754,28 @@ PY_DIRECT=(
   # detect-closing-signal.py) with negative controls that the gate still
   # blocks on A's own uncommitted note and decision.
   hooks/test_close_gate_scoped_to_session.py
+  # Close gate 2 read ONE shared runner report, so any session's run within
+  # 30 minutes cleared every other session's gate: session A closed without
+  # ever running session-close-runner.sh because session B had. Drives the
+  # REAL runner (--session) and the REAL gate as two sessions, through the
+  # exact command detect-closing-signal.py injects, with negative controls
+  # (A's own run passes; a no-id session and a legacy runner fall back to the
+  # shared report instead of blocking every close forever).
+  hooks/test_close_gate_runner_per_session.py
+  # The close's Phase 2b follows the vault: a git vault keeps the vault-safe-commit step,
+  # a plain-folder vault runs its session-close-offsite.sh (or is told there is no
+  # commit step) instead of being told to commit what git cannot see. Drives the real
+  # build_injected_context over three throwaway vaults. Plain script, stdlib only.
+  hooks/test_close_offsite_step.py
+  # A close in a shared (team or client) vault never files the member's journal
+  # seeds there: they go to the personal vault (VAULT_ROOT, else the one vault with
+  # a journal config) or are held and shown. Own vault is the negative control.
+  hooks/test_close_journal_seeds_stay_personal.py
+  # A close files each thing in the workspace it belongs to: the member's own life in
+  # their personal vault, another workspace's work held in the personal vault and
+  # asked about ("Add these to X?"), unclear items held and asked. Two copies of one
+  # workspace are never written into. One vault in use is the negative control.
+  hooks/test_close_files_each_thing_in_its_workspace.py
   # check-zsh-silent-idioms.py: bash idioms that silently do the wrong thing under
   # zsh (an unbraced $VAR:path in a git read; an unsplit $VAR in `set --` / `for`).
   # Drives the real hook over real stdin and asserts the PARSED decision, because
@@ -1724,6 +1783,25 @@ PY_DIRECT=(
   # gutted hook. Fire and silent legs for both detectors, the shell gate, the
   # bypass, and detector isolation. Plain script, stdlib only.
   hooks/test_check_zsh_silent_idioms.py
+  # snapshot-pending-work-on-stop.py: a snapshot of a working tree is written OUTSIDE
+  # the repo it snapshots, so the hook never leaves vault artifacts in a product repo.
+  # Pairs USERPROFILE with HOME for hermeticity. Plain script, stdlib only.
+  hooks/test_snapshot_pending_outside_repo.py
+  # Three scripts staged their own paths and then ran a bare `git commit -m`, which
+  # commits the WHOLE index, so a file another session had staged in the same checkout
+  # rode along into the automated commit (7 unrelated files in one, 2026-10-18). Drives
+  # hookify-auto-commit, reconcile-worktree-shared and the reconcile-commit block lifted
+  # out of vault-daily-maintenance.sh against scratch repos that hold an unrelated staged
+  # file; a control proves a bare commit does sweep it. 4 of its 5 tests fail against the
+  # pre-fix revision, and the maintenance legs also pin the empty-directory, rename and
+  # subdirectory-vault cases that the naive `git commit -- "${PATHS[@]}"` gets wrong.
+  hooks/test_commit_only_own_paths.py
+  # lint-vault-frontmatter held every note under Decisions/, subfolders included, to the
+  # decision schema, while vault-schema-validator and aggregate-decisions read only
+  # Decisions/*.md. A worked analysis kept in a Decisions subfolder had its write denied.
+  # Stdlib only; the end-to-end cases stop before the PyYAML import. 3 of its 7 checks
+  # fail against the pre-fix revision.
+  hooks/test_lint_vault_frontmatter_decisions.py
 )
 dormant_py=()
 while IFS= read -r -d '' f; do
@@ -1767,4 +1845,4 @@ done
 echo "    OK - ${#PY_DIRECT[@]} hooks/+tests/ direct suite(s) passed; dormancy invariant clean"
 
 echo
-echo "All gates passed: py_compile ($count file(s)) + ${#INTEGRATION_TESTS[@]} integration tests + $unit_count scripts/ + ${#PY_DIRECT[@]} hooks/tests unit suite(s) + shellcheck [$shellcheck_note] + stat portability [passed] + powershell [$pssa_note] + phase-doc python [$phasepy_note] + repo python [$ruffgate_note] + utf8 console guard [$utf8_note] + hook block-protocol [passed] + vault-root reads [passed] + home-hook deploy [passed] + subprocess decode [passed] + py3.9 annotation parity [passed] + ps1 encoding [passed]."
+echo "All gates passed: py_compile ($count file(s)) + ${#INTEGRATION_TESTS[@]} integration tests + $unit_count scripts/ + ${#PY_DIRECT[@]} hooks/tests unit suite(s) + shellcheck [$shellcheck_note] + stat portability [passed] + powershell [$pssa_note] + phase-doc python [$phasepy_note] + repo python [$ruffgate_note] + utf8 console guard [$utf8_note] + vault-root reads [passed] + home-hook deploy [passed] + subprocess decode [passed] + py3.9 annotation parity [passed] + ps1 encoding [passed]."

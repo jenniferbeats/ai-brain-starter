@@ -32,10 +32,21 @@
 #
 # Usage:
 #   bash vault-backup.sh setup  [--vault PATH] [--dest DIR] [--encrypt] [--keep N] [--schedule daily|none]
+#                               [--exclude PATH]... [--exclude-ext EXT]...
 #   bash vault-backup.sh run    [--vault PATH]
 #   bash vault-backup.sh verify [--vault PATH]
 #   bash vault-backup.sh status [--vault PATH]
 #   bash vault-backup.sh schedule [--vault PATH]
+#
+# --exclude keeps one folder or file of THIS vault out of every archive (repeat it
+# for several). PATH is relative to the vault root, no wildcards. It is saved in
+# the config as "excludes", which is what the daily run reads, so it keeps holding
+# after setup. Passing --exclude to setup replaces the saved list.
+#
+# --exclude-ext keeps every file of one type out of every archive, wherever it sits
+# in the vault ("mp4", "mov": raw video that would otherwise dwarf the notes). EXT
+# is letters and digits only, matched case-insensitively ("mov" also drops .MOV).
+# Saved as "exclude_exts"; passing it to setup replaces that list too.
 #
 # Config:  ~/.claude/.vault-backup.conf  (JSON, keyed by resolved vault path)
 # Marker:  ~/.claude/.vault-backup-last  (ISO8601 of the last successful run)
@@ -51,15 +62,25 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 CONF="${VAULT_BACKUP_CONF:-$HOME/.claude/.vault-backup.conf}"
 MARKER="${VAULT_BACKUP_MARKER:-$HOME/.claude/.vault-backup-last}"
+# Every snapshot this tool wrote, one path per line, kept OUTSIDE the backup
+# folder. rotate() reads it because a scheduled run may not be able to list
+# that folder (tickets#6500); next to the config so a test's CONF isolates it.
+# One file per backup folder (record_file), so jobs for different vaults that
+# fire at the same minute never write the same file and need no lock.
+RECORD="${VAULT_BACKUP_RECORD:-$CONF.snapshots}"
 KEYCHAIN_SERVICE="ai-brain-starter-vault-backup"
 ARCHIVE_STEM="vault-backup"
 
 # Dirs that are regenerable machine-exhaust — never worth backing up, and the
 # exact churn that would bloat the archive. Notes + .git history are kept.
+# A "./" entry is a path under the vault root. A bare name matches at ANY depth:
+# these caches sit next to whatever code made them, rarely at the vault root.
+# GNU tar (Linux, Git Bash) anchors "./__pycache__" to the root, so a nested
+# one went into the archive; bsdtar (macOS) already matched it anywhere.
 EXCLUDES=(
-  "./.claude/worktrees" "./.smart-env" "./.codegraph" "./node_modules"
-  "./.venv" "./__pycache__" "./.pytest_cache" "./.mypy_cache" "./.ruff_cache"
-  "./.trash" "./.DS_Store"
+  "./.claude/worktrees" ".smart-env" ".codegraph" "node_modules"
+  ".venv" "__pycache__" ".pytest_cache" ".mypy_cache" ".ruff_cache"
+  ".trash" ".DS_Store"
 )
 
 # ---------- tiny ui helpers (no-op color if not a tty) ----------
@@ -113,6 +134,84 @@ tmp = conf_path + ".tmp"
 json.dump(d, open(tmp, "w"), indent=2)
 os.replace(tmp, conf_path)
 PY
+}
+
+# Per-vault excludes: folders or files of THIS vault that stay out of every archive
+# (a huge media folder, a copy of something that is already backed up elsewhere).
+# Stored as a JSON list under the vault's entry, so the scheduled `run` honours it
+# with no flag.
+# The same helpers hold "exclude_exts" (file types, see --exclude-ext) when that
+# field is named: conf_get_excludes <vault-key> exclude_exts.
+conf_get_excludes() { # <vault-key> [field] -> one saved entry per line (nothing when unset)
+  python3 - "$CONF" "$1" "${2:-excludes}" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    raise SystemExit(0)
+for p in ((d.get("vaults") or {}).get(sys.argv[2]) or {}).get(sys.argv[3]) or []:
+    print(p)
+PY
+}
+
+conf_set_excludes() { # <vault-key> <field> <entry>...  (replaces the saved list)
+  local key="$1" field="$2"; shift 2
+  python3 - "$CONF" "$key" "$field" "$@" <<'PY'
+import json, os, sys
+conf_path, key, field = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    d = json.load(open(conf_path))
+except Exception:
+    d = {}
+d.setdefault("vaults", {}).setdefault(key, {})[field] = sys.argv[4:]
+os.makedirs(os.path.dirname(conf_path), exist_ok=True)
+tmp = conf_path + ".tmp"
+json.dump(d, open(tmp, "w"), indent=2)
+os.replace(tmp, conf_path)
+PY
+}
+
+# An exclude is a path under the vault root ("Big Folder", "Archive/2019"). Prints it
+# normalised: no "./" prefix, no trailing "/", and a path that starts with the
+# vault's own path made relative. Returns 1, reason on stderr, for anything else.
+# No wildcards on purpose: tar reads "*" as a pattern, and one stray "*" would turn
+# the backup into an empty archive that still passes every integrity check.
+normalize_exclude() { # <entry> <vault> -> relative path on stdout
+  local rel="$1" vault="$2"
+  case "$rel" in "$vault"/*) rel="${rel#"$vault"/}";; esac
+  while :; do
+    case "$rel" in ./*) rel="${rel#./}";; */) rel="${rel%/}";; *) break;; esac
+  done
+  case "$rel" in
+    ''|.|/*|..|../*|*/..|*/../*) echo "not a path inside the vault: '$1'" >&2; return 1;;
+    *[*?[\\]*) echo "wildcards and backslashes are not supported in an exclude: '$1'" >&2; return 1;;
+  esac
+  printf '%s' "$rel"
+}
+
+# A file type to leave out ("mp4", ".MOV", "*.m4v"). Prints it normalised to the bare
+# lowercase extension. Letters and digits only, 1-10 of them: the tar pattern is BUILT
+# from it (exclude_ext_pattern), never taken from the user, so no entry can grow into
+# a "*" that empties the archive. Returns 1, reason on stderr, for anything else.
+normalize_exclude_ext() { # <entry> -> bare lowercase extension on stdout
+  local ext="$1"
+  case "$ext" in '*.'*) ext="${ext#\*.}";; .*) ext="${ext#.}";; esac
+  case "$ext" in
+    ''|*[!A-Za-z0-9]*) echo "a file type is letters and digits only, like 'mp4': '$1'" >&2; return 1;;
+  esac
+  [ "${#ext}" -le 10 ] || { echo "a file type is at most 10 characters: '$1'" >&2; return 1; }
+  printf '%s' "$ext" | tr '[:upper:]' '[:lower:]'
+}
+
+# "mp4" -> "*.[mM][pP]4": case-insensitive on both GNU tar and bsdtar, which share no
+# ignore-case flag for --exclude. Bracket classes work in both.
+exclude_ext_pattern() { # <bare lowercase ext> -> tar --exclude pattern
+  local ext="$1" out="*." c u i
+  for ((i = 0; i < ${#ext}; i++)); do
+    c="${ext:i:1}"; u="$(printf '%s' "$c" | tr '[:lower:]' '[:upper:]')"
+    if [ "$c" = "$u" ]; then out="$out$c"; else out="${out}[$c$u]"; fi
+  done
+  printf '%s' "$out"
 }
 
 realpath_py() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
@@ -182,6 +281,32 @@ make_archive() { # <vault> <out-base-no-ext> <encrypt 0|1> <slug> <store-kind> -
   # Always exclude any prior archives that happen to live under the vault.
   excl+=("--exclude=./*.tar.gz" "--exclude=./*.tar.gz.gpg" "--exclude=./*.tar.gz.enc")
 
+  # This vault's own excludes from the config, anchored at the vault root: leaving
+  # out "Big Folder" must not also drop "Notes/Big Folder". GNU tar already anchors
+  # "./Big Folder"; bsdtar (macOS) matches it at any depth unless the pattern starts
+  # with "^", which GNU tar would read as a literal character. An entry that cannot be
+  # used, or a folder that is gone, only warns: backing up too much is the safe way
+  # for a backup tool to be wrong. The warnings go to stderr because the caller
+  # captures this function's stdout as the archive path.
+  local rel anchor="" tar_v; tar_v="$(tar --version 2>/dev/null)"
+  case "$tar_v" in *bsdtar*|*libarchive*) anchor="^";; esac
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    rel="$(normalize_exclude "$e" "$vault")" \
+      || { warn "ignoring the excludes entry '$e' (reason above)" >&2; continue; }
+    [ -e "$vault/$rel" ] || warn "excluded path is not in the vault (typo, or already gone?): $rel" >&2
+    excl+=("--exclude=$anchor./$rel")
+  done < <(conf_get_excludes "$vault")
+
+  # File types left out (exclude_exts): a pattern on the file NAME, so it holds at
+  # any depth, which is the point ("every .mp4", not "the .mp4s in one folder").
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    rel="$(normalize_exclude_ext "$e")" \
+      || { warn "ignoring the exclude_exts entry '$e' (reason above)" >&2; continue; }
+    excl+=("--exclude=$(exclude_ext_pattern "$rel")")
+  done < <(conf_get_excludes "$vault" exclude_exts)
+
   # FOREIGN CHECKOUTS NESTED IN THE VAULT — excluded by PROPERTY, not by name.
   #
   # `EXCLUDES` above is a denylist against an open set: it names
@@ -226,12 +351,14 @@ make_archive() { # <vault> <out-base-no-ext> <encrypt 0|1> <slug> <store-kind> -
         | gpg --batch --yes --pinentry-mode loopback --passphrase "$pass" \
               -c --cipher-algo AES256 -o "$out" 2>"$errf" \
         && { rm -f "$errf"; echo "$out"; return 0; }
+      rm -f "$out"  # never leave a partial archive behind (see the plain branch)
       die "gpg encryption failed: $(err_tail)"
     elif command -v openssl >/dev/null 2>&1; then
       local out="$outbase.tar.gz.enc"
       tar -cz "${excl[@]}" -C "$vault" . 2>/dev/null \
         | openssl enc -aes-256-cbc -pbkdf2 -salt -pass "pass:$pass" -out "$out" 2>"$errf" \
         && { rm -f "$errf"; echo "$out"; return 0; }
+      rm -f "$out"
       die "openssl encryption failed: $(err_tail)"
     else
       rm -f "$errf"; die "--encrypt needs gpg or openssl; neither found"
@@ -239,16 +366,90 @@ make_archive() { # <vault> <out-base-no-ext> <encrypt 0|1> <slug> <store-kind> -
   else
     local out="$outbase.tar.gz"
     tar -czf "$out" "${excl[@]}" -C "$vault" . 2>"$errf" && { rm -f "$errf"; echo "$out"; return 0; }
+    # A failed tar (one unreadable file is enough) still leaves a file named like a
+    # snapshot. Nothing ever rotates it, because rotate() only runs after a success,
+    # so each failing night added one more until the destination filled up.
+    rm -f "$out"
     die "tar failed: $(err_tail)"
   fi
 }
 
+mtime_of() { # <file> -> epoch seconds, or 0. GNU first, then BSD (PORTABILITY.md #1)
+  local t
+  t=$(stat -c %Y "$1" 2>/dev/null)
+  case "$t" in ''|*[!0-9]*) t=$(stat -f %m "$1" 2>/dev/null) ;; esac
+  case "$t" in ''|*[!0-9]*) t=0 ;; esac
+  echo "$t"
+}
+
+valid_keep() { # <n> -> 0 when a whole number >= 1
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$1" -ge 1 ]
+}
+
+is_our_snapshot() { # <dest> <path> -> 0 when <path> is <dest>/vault-backup-<name> exactly
+  # A prefix test, not a substring one: /backup must never claim the snapshots
+  # of /mnt/usb/backup, and the name part may hold no further "/".
+  local rest
+  case "$2" in "$1/$ARCHIVE_STEM-"*) ;; *) return 1 ;; esac
+  rest="${2#"$1/$ARCHIVE_STEM-"}"
+  case "$rest" in ''|*/*) return 1 ;; esac
+  return 0
+}
+
+record_file() { # <dest> -> this backup folder's own record file
+  printf '%s.%s' "$RECORD" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+}
+
+record_snapshot() { # <dest> <path>
+  ( umask 077; printf '%s\n' "$2" >> "$(record_file "$1")" ) 2>/dev/null || true
+}
+
 rotate() { # <dest> <keep>
-  local dest="$1" keep="$2" f
-  # newest-first; delete everything past $keep
-  ls -1t "$dest"/$ARCHIVE_STEM-* 2>/dev/null | tail -n +"$((keep+1))" | while IFS= read -r f; do
-    [ -n "$f" ] && rm -f "$f"
-  done
+  # Candidates: what a listing of $dest can see PLUS every snapshot this tool
+  # recorded. A launchd job on macOS cannot list iCloud Drive (the glob matches
+  # nothing, silently) but can stat and delete a file by its exact path, so
+  # without the record a scheduled run kept every snapshot: 18 of keep=7,
+  # 62 GB, on 2026-11-14 (tickets#6500). Newest first by mtime; delete past
+  # $keep by exact path; rewrite this folder's record with what is left.
+  local dest="$1" keep="$2" rec tmp
+  valid_keep "$keep" || { warn "keep must be a whole number of at least 1 (got '$keep'); nothing deleted"; return 0; }
+  rec="$(record_file "$dest")"
+  tmp="$rec.tmp.$$"
+  {
+    ls -1 "$dest"/$ARCHIVE_STEM-* 2>/dev/null
+    if [ -f "$rec" ]; then cat "$rec"; fi
+  } | sort -u | while IFS= read -r f; do
+    if is_our_snapshot "$dest" "$f" && [ -e "$f" ]; then
+      printf '%s\t%s\n' "$(mtime_of "$f")" "$f"
+    fi
+  done | sort -rn | cut -f2- | {
+    n=0; kept=""
+    while IFS= read -r f; do
+      n=$((n+1))
+      if [ "$n" -le "$keep" ]; then
+        kept="$kept$f
+"
+      elif ! rm -f "$f" 2>/dev/null || [ -e "$f" ]; then
+        warn "could not delete old snapshot: $f"
+        kept="$kept$f
+"
+      fi
+    done
+    (
+      umask 077
+      {
+        if [ -f "$rec" ]; then  # another folder's lines, should two names collide
+          while IFS= read -r line; do
+            is_our_snapshot "$dest" "$line" || printf '%s\n' "$line"
+          done < "$rec"
+        fi
+        printf '%s' "$kept"
+      } > "$tmp"
+    ) 2>/dev/null && mv -f "$tmp" "$rec" 2>/dev/null
+    rm -f "$tmp" 2>/dev/null
+  }
+  return 0
 }
 
 human_size() { # <file>
@@ -268,19 +469,37 @@ human_size() { # <file>
 # ============================ subcommands ============================
 
 cmd_setup() {
-  local vault="" dest="" encrypt=0 keep=7 schedule="daily"
+  local vault="" dest="" encrypt=0 keep=7 schedule="daily" ex_given=() ext_given=()
   while [ $# -gt 0 ]; do
     case "$1" in
       --vault) vault="$2"; shift 2;;
       --dest) dest="$2"; shift 2;;
       --encrypt) encrypt=1; shift;;
-      --keep) keep="$2"; shift 2;;
+      --keep) keep="$2"; shift 2
+              valid_keep "$keep" || die "--keep needs a whole number of at least 1 (got '$keep')";;
       --schedule) schedule="$2"; shift 2;;
+      --exclude) ex_given+=("$2"); shift 2;;
+      --exclude-ext) ext_given+=("$2"); shift 2;;
       *) die "unknown setup arg: $1";;
     esac
   done
   vault="$(resolve_vault "$vault")"
   say "${B}Backing up:${N} $vault"
+
+  # Check every --exclude before anything is prompted or written. A typo would
+  # otherwise only show up as the first snapshot trying to archive the very folder
+  # that was meant to be left out.
+  local ex rel ex_set=()
+  for ex in ${ex_given[@]+"${ex_given[@]}"}; do
+    rel="$(normalize_exclude "$ex" "$vault")" || die "unusable --exclude '$ex'"
+    [ -e "$vault/$rel" ] || die "--exclude '$ex' is not in the vault (looked for $vault/$rel). Check the spelling."
+    ex_set+=("$rel")
+  done
+  local ext_set=()
+  for ex in ${ext_given[@]+"${ext_given[@]}"}; do
+    rel="$(normalize_exclude_ext "$ex")" || die "unusable --exclude-ext '$ex'"
+    ext_set+=("$rel")
+  done
 
   # Destination — prompt if not given.
   if [ -z "$dest" ]; then
@@ -337,6 +556,14 @@ cmd_setup() {
   conf_set "$vault" \
     "dest=$dest" "archive_stem=$ARCHIVE_STEM" "encrypt=$([ "$encrypt" = 1 ] && echo true || echo false)" \
     "keep=$keep" "keychain_account=$slug" "store_kind=$store_kind"
+  if [ "${#ex_set[@]}" -gt 0 ]; then
+    conf_set_excludes "$vault" excludes "${ex_set[@]}"
+    ok "Left out of every snapshot: ${ex_set[*]}"
+  fi
+  if [ "${#ext_set[@]}" -gt 0 ]; then
+    conf_set_excludes "$vault" exclude_exts "${ext_set[@]}"
+    ok "File types left out of every snapshot: ${ext_set[*]}"
+  fi
   ok "Saved config -> $CONF"
 
   # First snapshot immediately, so there is no configured-but-empty gap.
@@ -400,6 +627,7 @@ cmd_run() {
     [ "${bytes:-0}" -gt 256 ] || { rm -f "$out"; die "encrypted archive is suspiciously small"; }
   fi
 
+  record_snapshot "$dest" "$out"
   rotate "$dest" "$keep"
   conf_set "$vault" "last=$(iso_now)"
   ( umask 077; iso_now > "$MARKER" ) 2>/dev/null || true
@@ -487,6 +715,11 @@ cmd_status() {
   else
     say "${B}Destination:${N} $dest $([ -d "$dest" ] && echo "(reachable)" || echo "${R}(UNREACHABLE)${N}")"
     say "${B}Encrypted:${N}   $(conf_get "$vault" encrypt)    ${B}Keep:${N} $(conf_get "$vault" keep)"
+    # What a snapshot does NOT contain is as much a part of the posture as where it goes.
+    local left; left="$(conf_get_excludes "$vault" | paste -sd '|' - | sed 's/|/, /g')"
+    [ -z "$left" ] || say "${B}Left out:${N}     $left"
+    local left_ext; left_ext="$(conf_get_excludes "$vault" exclude_exts | sed 's/^/*./' | paste -sd '|' - | sed 's/|/, /g')"
+    [ -z "$left_ext" ] || say "${B}File types:${N}   $left_ext left out"
     # Where the passphrase lives is part of the security posture, not a setup
     # detail. "Encrypted: true" on its own reads as safe even when the key fell
     # back to a file on the same disk as the backup. The setup-time warning is a
@@ -764,7 +997,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     status)   cmd_status "$@";;
     schedule) cmd_schedule "$@";;
     -h|--help|help)
-      sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//' ;;
+      sed -n '2,51p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command: $CMD (use setup|run|verify|status|schedule)";;
   esac
 fi

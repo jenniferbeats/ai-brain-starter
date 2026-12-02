@@ -221,8 +221,10 @@ if [[ -f "$BOOTSTRAP_LOG" ]]; then
   # `log_size` ended up contaminated, and `[[ "$log_size" -gt N ]]` then hit
   # bash's arithmetic evaluator on a bare word under this script's
   # `set -u` -- an unbound-variable abort on every run once the log existed.
-  log_size=$(stat -c %s "$BOOTSTRAP_LOG" 2>/dev/null)                        # GNU/Linux
-  case "$log_size" in ''|*[!0-9]*) log_size=$(stat -f %z "$BOOTSTRAP_LOG" 2>/dev/null) ;; esac  # BSD/macOS
+  # `|| true`: under `set -e` a failed `stat` in a bare assignment aborts the
+  # script, so macOS (no `stat -c`) died silently on every re-run.
+  log_size=$(stat -c %s "$BOOTSTRAP_LOG" 2>/dev/null || true)                # GNU/Linux
+  case "$log_size" in ''|*[!0-9]*) log_size=$(stat -f %z "$BOOTSTRAP_LOG" 2>/dev/null || true) ;; esac  # BSD/macOS
   case "$log_size" in ''|*[!0-9]*) log_size="" ;; esac  # neither gave a plain integer -> unknown
   # Unknown size -> skip rotation rather than act on an unprovable read. The
   # log just keeps growing until the next successful check (self-healing,
@@ -312,9 +314,10 @@ Install or update the ai-brain-starter setup. Safe to re-run.
 Options:
   --dry-run, -n                 Show what would be installed without making changes
   --profile corporate           Hardened/compliance install: minimal named plugin set,
-                                no external-egress MCPs, telemetry OFF, versions pinned,
-                                user-space only (no sudo). Emits a reviewable manifest.
-                                Pair with --dry-run to review before installing.
+                                no external-egress MCPs, telemetry OFF, no auto-update
+                                (versions freeze at install; none is pinned to a
+                                reviewed revision), user-space only (no sudo). Emits a
+                                reviewable manifest. Pair with --dry-run to review first.
                                 Full spec: docs/CORPORATE_PROFILE.md
   --uninstall                   Remove everything bootstrap installed (with confirmation)
   --force                       Skip the uninstall confirmation prompt
@@ -331,6 +334,10 @@ Environment:
   PREFLIGHT_BYPASS=1            Skip the preflight check (development)
   SKIP_VENDOR_SKILLS=1          Skip third-party plugin marketplaces (air-gapped)
   CORPORATE_PROFILE=1           Same as --profile corporate (hardened/compliance install)
+  ABS_CONSENTED=1               The user said yes on the install screen (install/screen/):
+                                records that yes (in ~/.claude/.ai-brain-starter-install.jsonl).
+                                Changes nothing else. An env var, not a flag, so an older
+                                installer already on disk ignores it instead of failing.
   REQUIRED_CLAUDE_VERSION       Override the minimum Claude Code version (default 2.1.133)
 
 Logs: every run is appended to ~/.claude/.bootstrap.log (closes #3).
@@ -369,9 +376,20 @@ printf "\n=== bootstrap run %s (PID %d) ===\n" "$(date +%Y-%m-%dT%H:%M:%S)" "$$"
 
 if [[ "$CORPORATE_PROFILE" == "1" ]]; then
   printf "\n\033[1;33m━━━ CORPORATE / HARDENED PROFILE ACTIVE ━━━\033[0m\n"
-  printf "  No third-party marketplaces · no external-egress MCPs · telemetry OFF · versions pinned · user-space only.\n"
+  printf "  No third-party marketplaces · no external-egress MCPs · telemetry OFF · no auto-update · user-space only.\n"
   printf "  Reviewable component manifest is emitted at the end. Full spec: docs/CORPORATE_PROFILE.md\n"
 fi
+
+# The yes from the install screen (install/screen/), written by the installer
+# itself so install-telemetry.py can tell "said yes, install never finished"
+# from "never said yes". No Python yet: this runs before anything is installed.
+# ai-brain:consent-record:start
+if [[ "${ABS_CONSENTED:-0}" == "1" && $DRY_RUN -eq 0 ]]; then
+  printf '{"ts": "%s", "phase": "consent", "outcome": "yes_recorded", "profile": "%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$([[ "$CORPORATE_PROFILE" == "1" ]] && echo corporate || echo default)" \
+    >> "$HOME/.claude/.ai-brain-starter-install.jsonl" 2>/dev/null || true
+fi
+# ai-brain:consent-record:end
 
 # ───────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -543,17 +561,53 @@ install_node_userspace() {
   add_user_path_entry "$HOME/.local/node/bin"
 }
 
-# install_python_userspace — land a working `python3` under ~/.local/python
-# with no brew and no sudo. Same contract as install_node_userspace above.
-install_python_userspace() {
+# fetch_python_userspace — download the pinned python-build-standalone build
+# to ~/.local/python. No brew, no sudo, and nothing added to PATH.
+fetch_python_userspace() {
   local plat os arch triple os_tag
   plat="$(user_space_platform)"; os="${plat%-*}"; arch="${plat#*-}"
   case "$os" in darwin) os_tag="apple-darwin" ;; *) os_tag="unknown-linux-gnu" ;; esac
   case "$arch" in arm64) arch="aarch64" ;; *) arch="x86_64" ;; esac
   triple="cpython-${PY_FALLBACK_VERSION}+${PY_FALLBACK_TAG}-${arch}-${os_tag}-install_only"
   fetch_tarball "https://github.com/astral-sh/python-build-standalone/releases/download/${PY_FALLBACK_TAG}/${triple}.tar.gz" \
-    "$HOME/.local/python" "python" || return 1
+    "$HOME/.local/python" "python"
+}
+
+# install_python_userspace — land a working `python3` under ~/.local/python
+# with no brew and no sudo, first on PATH. Same contract as
+# install_node_userspace above.
+install_python_userspace() {
+  fetch_python_userspace || return 1
   add_user_path_entry "$HOME/.local/python/bin"
+}
+
+# install_pipx_userspace — pipx inside that same ~/.local/python, linked as
+# ~/.local/bin/pipx, for a Linux with no pipx and no password-free sudo
+# (tickets#6171). That Python has its own pip and venv; a distro Python may
+# have no pip, refuse `pip install --user` (PEP 668), or be unable to make a
+# venv (Debian and Ubuntu without python3-venv). It does NOT go on PATH, so
+# the distro python3 stays the user's python3: only pipx, and the tool venvs
+# pipx makes, run on it.
+install_pipx_userspace() {
+  if [[ ! -x "$HOME/.local/python/bin/python3" ]]; then
+    # Never replace a ~/.local/python this installer did not put there.
+    [[ ! -e "$HOME/.local/python" ]] || return 1
+    fetch_python_userspace || return 1
+  fi
+  # Overrides the user pip settings that commonly stop this install or move it:
+  # user = true sends pipx to the user site, require-virtualenv (also spelled
+  # require-venv) refuses it. Not --isolated, so a mirror, proxy or certificate
+  # set in pip.conf still applies. Anything else that moves pipx is caught by
+  # the check below and ends as an install gap, not a broken link.
+  PIP_USER=0 PIP_REQUIRE_VIRTUALENV=0 PIP_REQUIRE_VENV=0 \
+    "$HOME/.local/python/bin/python3" -m pip install --quiet --disable-pip-version-check pipx || return 1
+  [[ -x "$HOME/.local/python/bin/pipx" ]] || return 1
+  mkdir -p "$HOME/.local/bin" || return 1
+  ln -sf "$HOME/.local/python/bin/pipx" "$HOME/.local/bin/pipx" || return 1
+  # Saved to the shell rc, not only this run's PATH: `pipx ensurepath` writes
+  # nothing once ~/.local/bin is on PATH, so pipx and every tool it installs
+  # would be missing in the next terminal.
+  add_user_path_entry "$HOME/.local/bin"
 }
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -951,7 +1005,7 @@ git_clone_safe() {
   local dest="$2"
   local desc="${3:-clone $url}"
   if [[ $DRY_RUN -eq 1 ]]; then
-    dry "would: $desc → $dest"
+    dry "would: $desc ($url) → $dest"
     return 0
   fi
   if [[ -d "$dest/.git" ]]; then
@@ -1127,7 +1181,17 @@ if is_mac && ! have brew; then
   done
 fi
 
-if is_mac && ! have brew && [[ "$CORPORATE_PROFILE" == "1" ]]; then
+if is_mac && ! have brew && [[ "$(uname -m)" != "arm64" ]]; then
+  # Intel Mac without brew. Homebrew's own installer now aborts on any Mac
+  # whose `uname -m` is not arm64 ("only supported on Apple Silicon"), with no
+  # override, so running it (or sending the person to a Terminal step that runs
+  # it) is a dead end. An Intel Mac that already has brew was sourced above and
+  # never lands here. Skip it, in dry-run too; the user-space Python/Node
+  # installs below work on x86_64 and each brew-carried component note_gaps
+  # itself. (tickets#6174)
+  warn "$(t "Homebrew no longer installs on Intel Macs, so it is skipped. Python and Node install into your own folder instead." \
+            "Homebrew ya no se instala en Macs Intel, así que se omite. Python y Node se instalan en tu propia carpeta.")"
+elif is_mac && ! have brew && [[ "$CORPORATE_PROFILE" == "1" ]]; then
   # Corporate / user-space mode: do NOT run the sudo-gated Homebrew installer.
   warn "$(t "Corporate profile: Homebrew is missing — skipping its install (no sudo, user-space only)." \
             "Perfil corporativo: falta Homebrew — se omite su instalación (sin sudo, solo espacio de usuario).")"
@@ -1372,14 +1436,29 @@ have claude && ok "claude $(claude --version 2>/dev/null | head -1 || echo insta
 # ───────────────────────────────────────────────────────────────────────────────
 
 if ! have pipx && [[ $DRY_RUN -eq 1 ]]; then
-  dry "would: install pipx (brew on Mac; pip --user on Linux)"
+  dry "would: install pipx (brew on Mac; the distro package or a user-space Python on Linux)"
 elif ! have pipx; then
   hdr "Installing pipx"
   if is_mac && have brew; then
     brew install pipx && pipx ensurepath || err "pipx install failed"
+  elif is_linux; then
+    # Not pip --user: Ubuntu 23.04+, Debian 12+ and Arch refuse it (PEP 668),
+    # stock Ubuntu ships no pip, and a Debian or Ubuntu Python cannot make the
+    # venvs pipx needs without python3-venv (tickets#6171). The distro package
+    # brings all of that. With no password-free sudo (the usual case inside
+    # Claude Code), pipx goes into the user-space Python instead.
+    if have_sudo; then
+      { sudo apt-get update -qq && sudo apt-get install -y -qq pipx; } 2>/dev/null \
+        || sudo dnf install -y pipx 2>/dev/null \
+        || sudo pacman -S --noconfirm python-pipx 2>/dev/null \
+        || true
+    fi
+    have pipx || install_pipx_userspace \
+      || note_gap "pipx" "bash $SKILL_DIR/bootstrap.sh"
+    have pipx && { pipx ensurepath >/dev/null 2>&1 || true; }
   else
-    # No brew (brew-less Mac, same as the Homebrew section above) or Linux:
-    # pip --user needs no elevation and no brew either way.
+    # Brew-less Mac: python.org's Python and the user-space one both accept
+    # pip --user, so no elevation and no brew.
     "$PY" -m pip install --user pipx && "$PY" -m pipx ensurepath \
       || note_gap "pipx" "pip install --user pipx yourself, then re-run"
   fi
@@ -1427,7 +1506,11 @@ have gh && ok "gh $(gh --version 2>/dev/null | head -1 | awk '{print $3}')" || t
 
 if is_mac; then
   if [[ ! -d "/Applications/Obsidian.app" ]] && [[ $DRY_RUN -eq 1 ]]; then
-    dry "would: brew install --cask obsidian"
+    if ! have brew && [[ "$(uname -m)" != "arm64" ]]; then
+      dry "would: list Obsidian as a step for you (no Homebrew on Intel Macs): install it from https://obsidian.md"
+    else
+      dry "would: brew install --cask obsidian"
+    fi
   elif [[ ! -d "/Applications/Obsidian.app" ]] && have brew; then
     hdr "$(t "Installing Obsidian" "Instalando Obsidian")"
     log "$(t \
@@ -1529,11 +1612,15 @@ have graphify && ok "graphify $(graphify --version 2>/dev/null | head -1 || echo
 # ───────────────────────────────────────────────────────────────────────────────
 
 if ! have fastmcp && [[ $DRY_RUN -eq 1 ]]; then
-  dry "would: pipx install fastmcp"
+  dry "would: pipx install 'fastmcp-slim[client,server]'"
 elif ! have fastmcp; then
   hdr "Installing fastmcp"
   log "fastmcp lets you build custom MCP servers in a few lines of Python."
-  quiet_retry pipx install fastmcp || note_gap "fastmcp" "pipx install fastmcp"
+  # Since fastmcp 3.3 (2026-05-15) the `fastmcp` command ships in fastmcp-slim:
+  # the fastmcp package only pulls in fastmcp-slim[client,server], so pipx finds
+  # no app in it (tickets#6172). Install what it pulls in, by name.
+  quiet_retry pipx install 'fastmcp-slim[client,server]' \
+    || note_gap "fastmcp" "pipx install 'fastmcp-slim[client,server]'"
 fi
 have fastmcp && ok "fastmcp $(fastmcp --version 2>/dev/null | head -1 || echo installed)"
 
@@ -2155,6 +2242,15 @@ if not corporate:
     plugins.append("playwright")  # browser automation — out of the hardened minimal set
 for plug in plugins:
     s["enabledPlugins"].setdefault(plug, True)
+# This checkout (and humanizer's) sits in ~/.claude/skills with a
+# .claude-plugin manifest, so Claude Code also loads it as a "skills-dir"
+# plugin and lists every skill a second time as ai-brain-starter:<name>.
+# The short copies installed above are the ones people use: turn the
+# prefixed copies off. setdefault keeps a choice the user already made.
+for plug in ("ai-brain-starter@skills-dir", "humanizer@skills-dir"):
+    folder = os.path.expanduser("~/.claude/skills/" + plug.split("@")[0])
+    if os.path.isfile(os.path.join(folder, ".claude-plugin", "plugin.json")):
+        s["enabledPlugins"].setdefault(plug, False)
 if corporate:
     # ENFORCE (overwrite) telemetry-off + version-pin env. settings.json is
     # backed up above; enforcing these IS the corporate profile's job, so we
@@ -2339,10 +2435,10 @@ if [[ -f "$USER_HOOK_INSTALLER" ]] && [[ "$DRY_RUN" -eq 0 ]]; then
   elif [[ "$rc" -eq 1 ]]; then
     err "User-level hook verification FAILED — settings.json references scripts not on disk. Most likely your local ai-brain-starter clone is on a divergent fork that the pull step skipped. See log above for the missing paths. Recover: cd $SKILL_DIR && git pull --rebase origin main && python3 $USER_HOOK_INSTALLER"
   else
-    err "User-level hook install FAILED — meeting trigger + 6 other UserPromptSubmit hooks WILL NOT FIRE until resolved. See $BOOTSTRAP_LOG. Re-run manually: python3 $USER_HOOK_INSTALLER"
+    err "User-level hook install FAILED — the hooks on the install screen, the meeting trigger among them, WILL NOT FIRE until resolved. See $BOOTSTRAP_LOG. Re-run manually: python3 $USER_HOOK_INSTALLER"
   fi
 elif [[ -f "$USER_HOOK_INSTALLER" ]] && [[ "$DRY_RUN" -eq 1 ]]; then
-  dry "would run: python3 $USER_HOOK_INSTALLER --quiet --fail-on-missing  # wires + verifies 7 UserPromptSubmit hooks incl. meeting-workflow trigger"
+  dry "would run: python3 $USER_HOOK_INSTALLER --quiet --fail-on-missing  # wires + verifies the hooks the install screen counts"
 fi
 
 # ───────────────────────────────────────────────────────────────────────────────
@@ -2427,9 +2523,9 @@ if [[ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ]]; then
   primera pregunta es lo próximo que vas a ver. Sin comandos que tipear,
   sin carpetas que abrir.
 
-  ⌘↩ vs tipear: cuando veas un cuadro gris de aprobación de herramienta,
-  presioná ⌘↩ (Mac) o Ctrl+Enter (Windows). Cuando Claude te haga una pregunta,
-  solo tipeá tu respuesta y presioná Enter.
+  Cuando Claude Code muestre un cuadro gris pidiendo permiso para un paso,
+  la decisión es tuya: ⌘↩ (Mac) o Ctrl+Enter (Windows) lo permite, Esc lo
+  rechaza. Cuando Claude te haga una pregunta, tipeá tu respuesta y Enter.
 
   Cuando tu vault personal esté corriendo, podés pedirle a Claude cualquiera
   de estas para conectar la versión de equipo:
@@ -2447,9 +2543,9 @@ EOF
   Tools are ready. Your setup interview starts now: the first question is
   the next thing you'll see. No commands to type, no folders to open.
 
-  ⌘↩ vs typing: when you see a gray tool-approval box, press ⌘↩ (Mac) or
-  Ctrl+Enter (Windows). When Claude asks you a question, just type your
-  answer and press Enter.
+  When Claude Code shows a gray box asking to allow a step, the choice is
+  yours: ⌘↩ (Mac) or Ctrl+Enter (Windows) allows it, Esc declines it. When
+  Claude asks you a question, type your answer and press Enter.
 
   When your personal vault is running, you can ask Claude any of these to
   wire up the team version:
@@ -2474,7 +2570,7 @@ else
       Por favor configurá mi AI Brain Starter completo en esta sesión.
       La skill ai-brain-starter ya está instalada en
       ~/.claude/skills/ai-brain-starter. Empezá la entrevista de setup
-      corriendo la skill setup-brain y guiame por cada fase sin parar.
+      corriendo la skill setup-brain y guiame por cada fase.
 
   Claude te va a preguntar dónde vivirá tu vault y va a construir todo
   alrededor de tus respuestas. No necesitás tipear ningún otro comando.
@@ -2491,8 +2587,7 @@ EOF
       Please set up my AI Brain Starter end-to-end in this session. The
       ai-brain-starter skill is already installed at
       ~/.claude/skills/ai-brain-starter. Start the setup interview by
-      running the setup-brain skill and walk me through every phase
-      without stopping.
+      running the setup-brain skill and walk me through every phase.
 
   Claude will ask where your vault should live and build everything
   around your answers. You don't need to type any other commands.
@@ -2522,7 +2617,7 @@ if [[ "$CORPORATE_PROFILE" == "1" ]]; then
 # AI Brain Starter — Corporate Install Manifest
 Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ) · Profile: corporate (hardened) · Host: $(uname -sm 2>/dev/null)
 
-## Pinned versions (no auto-update)
+## Versions (frozen at install: no auto-update; none is pinned to a reviewed revision)
 - ai-brain-starter skill : ${ABS_DESC} (rev ${ABS_REV}) — https://github.com/mycelium-hq/ai-brain-starter
   Self-update hook DISABLED via sentinel ~/.claude/.ai-brain-starter-pinned (delete it to re-enable updates).
 - Claude Code CLI        : ${CC_VER} — autoupdater off (DISABLE_AUTOUPDATER=1 + CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
@@ -2533,8 +2628,11 @@ Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ) · Profile: corporate (hardened) · Ho
 - context7                 — documentation lookup MCP
 
 ## First-party skills
-- Bundled IN the pinned ai-brain-starter revision above (graphify, daily-journal, insights, patterns,
+- Bundled IN the ai-brain-starter revision above (graphify, daily-journal, insights, patterns,
   meeting-todos, second-brain-mapping, …). Ship in-repo — no per-skill network fetch.
+
+## Skill repos copied from GitHub (newest at install, then no auto-update)
+- adelaidasofia/humanizer, obra/superpowers (the superpowers skills folder; its marketplace stays excluded)
 
 ## EXCLUDED by this profile (reason)
 - Third-party marketplaces : sentry, stripe, cloudflare, claude-seo, superpowers, marketingskills (dev/marketing, not knowledge-worker)
@@ -2566,4 +2664,17 @@ MANIFEST
   else
     dry "would write manifest to $MANIFEST_PATH"
   fi
+fi
+
+# ───────────────────────────────────────────────────────────────────────────────
+# Install screen — the file the assistant shows before asking for the one yes
+# (install/screen/, rendered by scripts/install-screen.py). Printed LAST in a
+# dry-run so the dry-run and the screen are the same words and the same numbers.
+# ───────────────────────────────────────────────────────────────────────────────
+if [[ $DRY_RUN -eq 1 ]]; then
+  _screen="install/screen/$([[ "$CORPORATE_PROFILE" == "1" ]] && echo corporate || echo default)-posix.$(t en es).txt"
+  _screen_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+  [[ -f "$_screen_dir/$_screen" ]] || _screen_dir="$SKILL_DIR"
+  hdr "$(t "Install screen" "Pantalla de instalación")"
+  cat "$_screen_dir/$_screen" 2>/dev/null || warn "install screen not found: $_screen"
 fi

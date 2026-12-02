@@ -51,6 +51,22 @@ ran and the machine only ever got fuller (MYC-2363). Nothing gates the VALUE
 behind a flag; `ABS_NO_AUTO_GC=1` turns it off for someone who drives reclaim by
 hand.
 
+The same installer adds a disk check that runs every 30 minutes
+(`com.abs.dev-build-reclaim` on macOS, a cron line ending in
+`# ai-brain-starter: dev-build-reclaim` elsewhere). It runs only
+`dev-build-reclaim.py --auto-gc`, under the dev root, `~/dev`, `~/code` and
+Codex's `~/.codex/worktrees`. Every run, it deletes old Rust build variants
+(linked test and app binaries not built in 24 hours, beyond each name's two
+newest, and their incremental caches) from every checkout, including ones in
+use, skipping any checkout where a process is running. When space runs low it
+also deletes whole build folders (`node_modules`, `.venv`, Rust `target/`) from
+checkouts no session or build is using. Once a day was too slow: Rust worktrees
+were measured arriving at about 60 GB a day, and one checkout in use grew to
+200 GB of old build variants. It skips the load, battery and idle gates below,
+since it only deletes rebuildable output and a running build still protects its
+checkout. Like the daily pass, each kind of deletion reports first and deletes
+nothing until that report is a day old.
+
 Re-point or re-install it by hand with:
 
 ```bash
@@ -67,7 +83,7 @@ the same load + battery + user-idle gates):
 | `graphify_prune_stale_cache.py` | graph-cache entries matching no current file |
 | `dev-repo-reaper.py --apply` | merged branches / worktrees / checkpoint stashes |
 | `dev-worktree-prune.py --apply` | orphaned `<dev-root>/<repo>-<slug>` session worktrees |
-| `dev-hub-refresh.py --apply` | fast-forwards clean bare hubs so a recon read is never weeks stale |
+| `dev-hub-refresh.py --apply` | fast-forwards clean main checkouts in your code folder, and returns a clean one left on a finished branch (merged, or deleted on origin, every commit pushed) to its default branch; the branch is kept |
 | `dev-drift-report.py --write-state` | measures un-backed-up drift for the SessionStart surface |
 
 Everything reaped is provably preserved elsewhere: a branch is reaped only when
@@ -149,7 +165,7 @@ Edit the existing task by renaming the directory and updating the `name:` field 
 
 ### Daily Vault Maintenance + auto-GC (installed by default)
 - **What:** the resource-gated daily cron above (`vault-daily-maintenance.sh`): deferred-close reconciliation + heavy hygiene, off the interactive close path.
-- **Install:** automatic — the hook installer schedules it (launchd on macOS, cron elsewhere). Re-run by hand with `bash scripts/install-vault-daily-maintenance.sh /path/to/vault`; opt out with `ABS_NO_AUTO_GC=1`.
+- **Install:** automatic — the hook installer schedules it and the 30-minute disk check (launchd on macOS, cron elsewhere). Re-run by hand with `bash scripts/install-vault-daily-maintenance.sh /path/to/vault`; opt out with `ABS_NO_AUTO_GC=1`.
 - **Under another `HOME`:** on macOS the script calls `launchctl` only when `HOME` is your account's own home directory. Under any other `HOME` (a test sandbox, a throwaway checkout) it writes the plist, prints one line saying it skipped loading (on stderr, so the hook installer shows it even when it runs with `--quiet`), and leaves launchd alone, because launchd keys the job by label for the whole account.
 - **Why a launchd/cron job and not a Claude Code scheduled task:** this is a deterministic shell pass with no model judgment, and it must run at low IO/CPU priority even when no Claude session is open, exactly what launchd/cron does and a scheduled task does not.
 

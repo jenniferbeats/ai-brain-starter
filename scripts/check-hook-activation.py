@@ -39,12 +39,10 @@ TWO ACTIVATION CHANNELS, both real -- checking only one false-positives:
 
 WHAT THIS CHECK DELIBERATELY DOES NOT DO. It does not judge whether a wired
 hook can still deliver a verdict. That is
-scripts/check-hook-block-protocol.py's job (#405: a blocking hook under the
-allow-fallback wrapper is rewritten into an ALLOW), and
-scripts/check-hook-emission-channel.py's (MYC-3246: a warning written to a
-stderr the wiring discards). Three checks, three disjoint questions -- is it
-wired, is it owned, can it speak. Overlapping them would double-report one file
-and let the duplicated rule drift into conflicting advice.
+scripts/check-hook-emission-channel.py's job (MYC-3246: a warning written to a
+stderr the wiring discards). Two checks, two disjoint questions -- is it wired
+and owned, can it speak. Overlapping them would double-report one file and let
+the duplicated rule drift into conflicting advice.
 
 BASELINE RATCHET. Both assertions carry pre-existing debt, so they run as
 ratchets: listed names are tolerated, the count may never GROW, and a name that
@@ -132,12 +130,14 @@ TEMPLATE_ONLY: Dict[str, str] = {
         "Substrate-clean otherwise (root via $SUNDAY_NUDGE_VAULT, no-ops "
         "when unset). Checkable: python3 scripts/footprint-sla-check.py "
         "--gate",
-    "surface-dependabot-backlog.py":
-        "two blockers. SessionStart 19/19; and OWNER is the unsubstituted "
-        "placeholder 'github-username' that no installer rewrites, so a "
-        "stranger's cold start would shell out to `gh repo list` against "
-        "whoever owns that handle, then up to 100 further `gh pr list` "
-        "calls. Checkable: git grep -n github-username",
+    "migrate-to-user-level.py":
+        "retired at user level (tickets#5988). Wired there it can never "
+        "fire: it speaks only when user-level settings lack every "
+        "ai-brain-starter fingerprint, and the install that wires it also "
+        "wires first-week-checkin.py, one of them. Its SessionStart slot went "
+        "to surface-dependabot-backlog.py. Kept on disk for old project-level "
+        "installs that still call it. Checkable: grep migrate-to-user-level "
+        "scripts/install-hooks-user-level.py",
     "surface-stale-automation-failures.py":
         "budget: SessionStart 19/19, and this is the heaviest candidate on "
         "that event -- a launchctl subprocess per job plus several log "
@@ -175,12 +175,6 @@ TEMPLATE_ONLY: Dict[str, str] = {
         "thing to buy the last slot with -- it belongs on a periodic job. "
         "Reads no hook payload at all (env/argv driven). Checkable: grep -c "
         "stdin hooks/rotate-logs.sh",
-    "session-turn-counter.py":
-        "two blockers. Stop is 5/5 against a hard cap of 5; and its user- "
-        "facing message renders one operator's spend figure to every "
-        "stranger's console, so it is unshippable as written regardless of "
-        "budget. Checkable: grep -n 'last 30d burn' hooks/session-turn- "
-        "counter.py",
     "create-dev-repo-checkpoint.py":
         "budget: Stop 5/5. Note the trap -- wiring it to SubagentStop "
         "instead would APPEAR to fit, but SubagentStop is absent from "
@@ -358,10 +352,9 @@ UNOWNED_BASELINE: Set[str] = {
     "surface-connector-liveness.py",
     "surface-orphan-claude-branches.py",
     "surface-stranded-session-artifacts.py",
-    "validate-skill-frontmatter.py",
 }
 
-UNOWNED_MAX = 9
+UNOWNED_MAX = 8
 
 
 PHASE_HOOK_RE = re.compile(r"hooks/([\w.-]+\.(?:py|sh))")

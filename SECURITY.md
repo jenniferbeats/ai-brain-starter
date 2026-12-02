@@ -53,6 +53,8 @@ The `docs/POWER_TOOLS.md` file lists MCPs this project recommends. If you add ot
 
 Claude Code asks before running commands by default. You can allowlist command patterns to skip the prompt. Every allowlist entry is a tradeoff: less friction, but also less chance for you to catch a bad command.
 
+This install does not change that default. Its hooks can block a call or add a warning, and they never answer Claude Code's own permission prompt: a hook that lets a call through makes no decision, so Claude Code asks exactly as it would without the hooks. Your allowlist, your `ask` and `deny` rules and your permission mode in `settings.json` stay yours, and updates do not change them. Versions before 2026-10-15 did answer it: their hooks said `allow` to every Write, Edit and MultiEdit and every shell command that none of their guards blocked, which skips the prompt for that call. Updating removes that. `scripts/test_hooks_json_never_answers_allow.py` runs every `PreToolUse` command in `hooks.json` on a plain payload with the hook file present, missing and unreadable, and sends each hook that used to answer a payload from its own scope; it fails if any of those runs prints `allow`. It covers those runs, not every possible input.
+
 Good defaults:
 
 - Review your `.claude/settings.json` and `.claude/settings.local.json` allowlists occasionally
@@ -102,7 +104,7 @@ By default the corporate profile:
 - Installs a **minimal, named** plugin/skill set only — first-party skills plus `obsidian@obsidian-skills` and `context7`. It skips every third-party marketplace (Sentry, Stripe, Cloudflare, SEO, marketing skills, etc.).
 - **Excludes shell-execution-capable Obsidian community plugins** (e.g. "Shell Commands", "Hider") and recommends Obsidian Restricted Mode. Those plugins were the abuse vector in the REF6598 / PHANTOMPULSE RAT campaign (Elastic Security Labs, April 2026).
 - **Excludes external-egress components** by default: the `granola` and `chatprd` MCP servers and the `playwright` browser plugin.
-- **Turns telemetry off** and pins versions (disables the self-update hook and the Claude Code autoupdater).
+- **Turns telemetry off** and automatic updates off (disables the self-update hook and the Claude Code autoupdater). Versions freeze at install; nothing is pinned to a reviewed revision.
 - **Skips every sudo step** (Homebrew, the `/usr/local/bin` symlink) and runs entirely in user space.
 - **Emits a reviewable component manifest** (exact components + versions + source URLs) to `~/.claude/.ai-brain-starter-corporate-manifest.md` and to stdout, so a security team can approve before install.
 
