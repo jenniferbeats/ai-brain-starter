@@ -58,20 +58,22 @@ python3 "{SKILL_DIR}/../../scripts/check-claude-md-drift.py" --quiet
 
 It writes a report to `⚙️ Meta/CLAUDE-md drift.md`. Capture: any dormant people, archived projects, broken links, or old codifications that need review.
 
-### Step 4b — Multi-edit semantic drift (if the script exists in this vault)
+### Step 4b — Multi-edit semantic drift (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
-python3 "$VAULT_ROOT/⚙️ Meta/scripts/drift-detection.py"
+VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/scripts}/drift-detection.py"
 ```
 
-It writes a report to `⚙️ Meta/Drift Audit.md`. Lists vault files edited 5+ times in the last 30 days (configurable via `--days`, `--min-edits`, `--top`, `--include`). Codified-rule files at the top are highest-leverage drift candidates. Capture: which rule file shows highest churn, and whether any of the diffs softened a guard or shifted a number without a Decisions/ entry. Skip silently if the script is missing (vault hasn't installed it yet). Inspired by Microsoft DELEGATE-52 (arxiv.org/abs/2604.15597) finding that frontier LLMs corrupt ~25% of professional content over 20 edits.
+(`VAULT_SCRIPTS_DIR` names the scripts folder when the vault keeps it outside the vault; unset or empty, the scripts live in the vault's Meta folder. Steps 4c and 4d use the same form.)
 
-### Step 4c — Cross-document rule conflicts (if the script exists in this vault)
+It writes a report to `⚙️ Meta/Drift Audit.md`. Lists vault files edited 5+ times in the last 30 days (configurable via `--days`, `--min-edits`, `--top`, `--include`). Codified-rule files at the top are highest-leverage drift candidates. Capture: which rule file shows highest churn, and whether any of the diffs softened a guard or shifted a number without a Decisions/ entry. Skip silently if the script is missing at the path the command resolves. Inspired by Microsoft DELEGATE-52 (arxiv.org/abs/2604.15597) finding that frontier LLMs corrupt ~25% of professional content over 20 edits.
+
+### Step 4c — Cross-document rule conflicts (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
-python3 "$VAULT_ROOT/⚙️ Meta/scripts/check-rule-conflicts.py" --scan-all
+VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/scripts}/check-rule-conflicts.py" --scan-all
 ```
 
 It writes a report to `⚙️ Meta/Rule Conflicts.md`. Engram-inspired (github.com/Gentleman-Programming/engram) keyword-anchor detector — catches `always X` vs `never X` contradictions across the rules corpus. Add `--semantic` if `ANTHROPIC_API_KEY` is set for vocabulary-different contradiction detection via claude-haiku. Capture: any candidate conflicts at confidence ≥0.5 that need reconciliation. Pair signal with drift detection: drift = single-document shift over time; conflicts = cross-document clash at write time. Skip silently if the script is missing.
@@ -127,13 +129,13 @@ python3 "$VAULT_ROOT/⚙️ Meta/scripts/orphan-memo-trend.py"
 
 Reports how many Agent Memory memos are NOT referenced in the `MEMORY.md` index, split into total (mostly expected cold mass) and **non-audit** (`feedback_`/`project_`/`performance_`/`user_` — the actionable hot tier the discoverability close-gate flags), with the delta since last run persisted to `⚙️ Meta/logs/orphan-memo-trend.json`. Policy: `MEMORY.md` is a curated, capped index (~200 lines / 24.4 KB Read-tool cliff), NOT a complete catalog — do NOT drive the count to zero; "orphan" is the correct resting state for cold / superseded memos. Only a RISING non-audit count is a regression (new hot memos written without an index entry — index them with the atomic `memo` / `memo-finalize` helper). Capture: this week's non-audit orphan count + delta. Skip silently if the script is missing.
 
-### Step 4d — Passive captures triage (if the script exists in this vault)
+### Step 4d — Passive captures triage (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
 SINCE=$(date -v-7d +%Y-%m-%d 2>/dev/null || date -d "7 days ago" +%Y-%m-%d)
-python3 "$VAULT_ROOT/⚙️ Meta/scripts/passive-capture.py" --scan-since "$SINCE"
-python3 "$VAULT_ROOT/⚙️ Meta/scripts/passive-capture.py" --triage
+VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/scripts}/passive-capture.py" --scan-since "$SINCE"
+VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/scripts}/passive-capture.py" --triage
 ```
 
 Engram-inspired (`mem_capture_passive`) — scans the past week's session transcripts for utterances pattern-matched as rules, decisions, or lessons that were NOT explicitly filed via `/journal` or `/decision`. Writes triageable stubs to `⚙️ Meta/Passive Captures/{date}-{slug}.md`. Idempotent via state file. Capture: how many pending captures, broken down by type (rule/decision/lesson). Adopt the load-bearing ones into CLAUDE.md or rules/ files; reject and archive the rest. Skip silently if the script is missing.

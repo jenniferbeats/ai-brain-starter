@@ -30,7 +30,7 @@ Read `[VAULT_PATH]/⚙️ Meta/journal-index.json` (or `[VAULT_PATH]/Meta/journa
 
 If the index doesn't exist or is more than 7 days old, rebuild it first. **Note this check measures age, not completeness** — a freshly built index can still be missing entries written after it. The daily-journal skill rebuilds the index every time it writes an entry, which is what keeps this guard honest; if entries are missing here, that step is the first thing to check:
 ```bash
-/usr/bin/python3 "[VAULT_PATH]/Meta/scripts/build-journal-index.py"
+VAULT_ROOT="[VAULT_PATH]" /usr/bin/python3 "${VAULT_SCRIPTS_DIR:-[VAULT_PATH]/Meta/scripts}/build-journal-index.py"
 ```
 
 ### Step 1: Filter entries by date range
