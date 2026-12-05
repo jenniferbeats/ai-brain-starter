@@ -51,7 +51,7 @@ def step1(vault, scripts_dir):
     env.pop("JOURNAL_CONTEXT_BYPASS", None)
     env["VAULT_SCRIPTS_DIR"] = scripts_dir
     proc = subprocess.run([sys.executable, HOOK], input=json.dumps(payload),
-                          capture_output=True, text=True, errors="replace", env=env, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, check=False)
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
     reason = json.loads(proc.stdout).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
@@ -85,7 +85,7 @@ def main():
               toks, ["VAULT_ROOT=" + vault, sys.executable, outside])
         if cmd:
             ran = subprocess.run(["bash", "-c", cmd], cwd="/", capture_output=True,
-                                 text=True, errors="replace", check=False)
+                                 text=True, encoding="utf-8", errors="replace", check=False)
             check("outside folder: the printed text runs from / with VAULT_ROOT",
                   (ran.returncode, ran.stdout.strip()), (0, "OUTSIDE " + vault))
 
