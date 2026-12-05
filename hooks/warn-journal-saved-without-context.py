@@ -310,6 +310,16 @@ if _marker_exists(vault, date_iso):
 meta_dir = next((m for m in ("⚙️ Meta", "Meta")
                  if os.path.isdir(os.path.join(vault, m))), "⚙️ Meta")
 preflight = os.path.join(vault, meta_dir, "scripts", "journal-preflight.py")
+fix_cmd = f"{shlex.quote(sys.executable)} {shlex.quote(preflight)}"
+# VAULT_SCRIPTS_DIR: a vault that keeps its scripts OUTSIDE the vault names that
+# folder here. The script then cannot infer the vault from its own location, so
+# the command hands it VAULT_ROOT. Unset, empty or without the preflight -> the
+# in-vault path above, unchanged.
+_scripts_dir = os.path.expanduser(os.environ.get("VAULT_SCRIPTS_DIR", "").strip())
+_outside = os.path.join(_scripts_dir, "journal-preflight.py") if _scripts_dir else ""
+if _outside and os.path.isfile(_outside):
+    fix_cmd = (f"VAULT_ROOT={shlex.quote(vault)} "
+               f"{shlex.quote(sys.executable)} {shlex.quote(_outside)}")
 
 err = (
     "BLOCKED by warn-journal-saved-without-context hook.\n\n"
@@ -319,7 +329,7 @@ err = (
     "calendar / messages / RescueTime / activity context. That is the exact\n"
     "2026-07-07 failure this guard exists to stop.\n\n"
     "Fix (do this, then re-issue the save):\n"
-    f"  1. {shlex.quote(sys.executable)} {shlex.quote(preflight)}\n"
+    f"  1. {fix_cmd}\n"
     "  2. Make the calendar + email + Slack + health MCP pulls it prints.\n"
     "  3. Fold the context into ## Today + a context_sources: frontmatter block.\n\n"
     "Bypass (addendum / pre-contextualized entry): JOURNAL_CONTEXT_BYPASS=1"

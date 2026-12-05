@@ -208,7 +208,7 @@ One calendar day = ONE journal entry that grows across sessions (an afternoon ch
 python3 "⚙️ Meta/scripts/journal-preflight.py"
 ```
 
-(or `Meta/scripts/journal-preflight.py` if the vault doesn't use emoji-prefixed Meta.) It auto-spans since the last entry, pulls every SCRIPT source into ONE digest — messages (WhatsApp direct + groups + iMessage, whole gap, FAMILY/PARTNER threads surfaced first with ⭐), RescueTime (per day), close-cascade journal seeds (Session Captures), today's activity, the email triage digest, and the on-disk Slack export — and writes a marker at `⚙️ Meta/.journal-context/<date>.json`. It cannot call MCP, so it prints the exact MCP pulls you MUST make yourself right after.
+(or `Meta/scripts/journal-preflight.py` if the vault doesn't use emoji-prefixed Meta. If `VAULT_SCRIPTS_DIR` is set, the scripts live outside the vault: run `VAULT_ROOT="[VAULT_PATH]" python3 "$VAULT_SCRIPTS_DIR/journal-preflight.py"` instead.) It auto-spans since the last entry, pulls every SCRIPT source into ONE digest — messages (WhatsApp direct + groups + iMessage, whole gap, FAMILY/PARTNER threads surfaced first with ⭐), RescueTime (per day), close-cascade journal seeds (Session Captures), today's activity, the email triage digest, and the on-disk Slack export — and writes a marker at `⚙️ Meta/.journal-context/<date>.json`. It cannot call MCP, so it prints the exact MCP pulls you MUST make yourself right after.
 <!-- /vault-only -->
 
 **Pull each source below whose toggle is on in `journal-config.md` (read it first: 0-pre), for the whole window since the last entry — make EVERY one that is on:**
@@ -843,7 +843,7 @@ runs. Nothing else rebuilds it — there is no hook and no scheduled task, and t
 *read* the index.
 
 ```bash
-python3 "[VAULT_PATH]/Meta/scripts/build-journal-index.py" --vault-root "[VAULT_PATH]" --journal-dir "[JOURNAL_FOLDER]"
+python3 "${VAULT_SCRIPTS_DIR:-[VAULT_PATH]/Meta/scripts}/build-journal-index.py" --vault-root "[VAULT_PATH]" --journal-dir "[JOURNAL_FOLDER]"
 ```
 
 Pass `--vault-root` and `--journal-dir` explicitly whenever the vault uses localized or
