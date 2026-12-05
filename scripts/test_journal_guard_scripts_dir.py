@@ -5,14 +5,15 @@ warn-journal-saved-without-context.py honors VAULT_SCRIPTS_DIR.
 A vault can keep its scripts OUTSIDE the vault. It names that folder in
 VAULT_SCRIPTS_DIR, and the block message's step 1 must then point at the
 preflight there, handing it VAULT_ROOT (the script can no longer infer the vault
-from its own location). Anything else keeps the in-vault path, unchanged:
+from its own location). Same rule as the skills' ${VAULT_SCRIPTS_DIR:-...}:
 
 1. VAULT_SCRIPTS_DIR names a folder with the preflight -> step 1 is
    [VAULT_ROOT=<vault>, interpreter, <folder>/journal-preflight.py], and the
    printed text, run through a shell from `/`, reaches that preflight with
    VAULT_ROOT set to the vault.
-2. VAULT_SCRIPTS_DIR names a folder WITHOUT the preflight -> in-vault path.
-3. VAULT_SCRIPTS_DIR empty -> in-vault path.
+2. VAULT_SCRIPTS_DIR names a folder WITHOUT the preflight -> still that folder:
+   a wrong setting fails loudly instead of silently using another path.
+3. VAULT_SCRIPTS_DIR empty -> in-vault path, unchanged.
 
 Asserted on the shipped hook over real stdin, against real temp folders.
 Run: python3 scripts/test_journal_guard_scripts_dir.py
@@ -92,8 +93,9 @@ def main():
         empty_dir = os.path.join(tmp, "empty")
         os.makedirs(empty_dir)
         cmd = step1(vault, empty_dir)
-        check("folder without the preflight: in-vault path",
-              shlex.split(cmd) if cmd else None, [sys.executable, inside])
+        check("folder without the preflight: still that folder, like the skills",
+              shlex.split(cmd) if cmd else None,
+              ["VAULT_ROOT=" + vault, sys.executable, os.path.join(empty_dir, "journal-preflight.py")])
 
         cmd = step1(vault, "")
         check("empty VAULT_SCRIPTS_DIR: in-vault path",

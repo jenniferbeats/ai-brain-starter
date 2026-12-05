@@ -313,13 +313,13 @@ preflight = os.path.join(vault, meta_dir, "scripts", "journal-preflight.py")
 fix_cmd = f"{shlex.quote(sys.executable)} {shlex.quote(preflight)}"
 # VAULT_SCRIPTS_DIR: a vault that keeps its scripts OUTSIDE the vault names that
 # folder here. The script then cannot infer the vault from its own location, so
-# the command hands it VAULT_ROOT. Unset, empty or without the preflight -> the
-# in-vault path above, unchanged.
+# the command hands it VAULT_ROOT. Same rule as the skills' shell form
+# ${VAULT_SCRIPTS_DIR:-<vault>/Meta/scripts}: set and non-empty -> that folder;
+# unset or empty -> the in-vault path above, unchanged.
 _scripts_dir = os.path.expanduser(os.environ.get("VAULT_SCRIPTS_DIR", "").strip())
-_outside = os.path.join(_scripts_dir, "journal-preflight.py") if _scripts_dir else ""
-if _outside and os.path.isfile(_outside):
-    fix_cmd = (f"VAULT_ROOT={shlex.quote(vault)} "
-               f"{shlex.quote(sys.executable)} {shlex.quote(_outside)}")
+if _scripts_dir:
+    fix_cmd = (f"VAULT_ROOT={shlex.quote(vault)} {shlex.quote(sys.executable)} "
+               f"{shlex.quote(os.path.join(_scripts_dir, 'journal-preflight.py'))}")
 
 err = (
     "BLOCKED by warn-journal-saved-without-context hook.\n\n"
