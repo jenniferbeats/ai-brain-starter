@@ -315,8 +315,9 @@ fix_cmd = f"{shlex.quote(sys.executable)} {shlex.quote(preflight)}"
 # folder here. The script then cannot infer the vault from its own location, so
 # the command hands it VAULT_ROOT. Same rule as the skills' shell form
 # ${VAULT_SCRIPTS_DIR:-<vault>/Meta/scripts}: set and non-empty -> that folder;
-# unset or empty -> the in-vault path above, unchanged.
-_scripts_dir = os.path.expanduser(os.environ.get("VAULT_SCRIPTS_DIR", "").strip())
+# unset or empty -> the in-vault path above, unchanged. The value is used verbatim,
+# like the shell does (no ~ expansion, no trimming): give it an absolute path.
+_scripts_dir = os.environ.get("VAULT_SCRIPTS_DIR", "")
 if _scripts_dir:
     fix_cmd = (f"VAULT_ROOT={shlex.quote(vault)} {shlex.quote(sys.executable)} "
                f"{shlex.quote(os.path.join(_scripts_dir, 'journal-preflight.py'))}")

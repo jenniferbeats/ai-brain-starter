@@ -14,6 +14,7 @@ from its own location). Same rule as the skills' ${VAULT_SCRIPTS_DIR:-...}:
 2. VAULT_SCRIPTS_DIR names a folder WITHOUT the preflight -> still that folder:
    a wrong setting fails loudly instead of silently using another path.
 3. VAULT_SCRIPTS_DIR empty -> in-vault path, unchanged.
+4. The value is used verbatim, as the shell uses it: `~/x` stays `~/x`.
 
 Asserted on the shipped hook over real stdin, against real temp folders.
 Run: python3 scripts/test_journal_guard_scripts_dir.py
@@ -100,6 +101,11 @@ def main():
         cmd = step1(vault, "")
         check("empty VAULT_SCRIPTS_DIR: in-vault path",
               shlex.split(cmd) if cmd else None, [sys.executable, inside])
+
+        cmd = step1(vault, "~/scripts")
+        check("value used verbatim, like the shell: no ~ expansion",
+              shlex.split(cmd) if cmd else None,
+              ["VAULT_ROOT=" + vault, sys.executable, "~/scripts/journal-preflight.py"])
 
     if FAILURES:
         print(f"{len(FAILURES)} failure(s)")
