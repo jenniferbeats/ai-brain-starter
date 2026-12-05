@@ -58,18 +58,18 @@ python3 "{SKILL_DIR}/../../scripts/check-claude-md-drift.py" --quiet
 
 It writes a report to `⚙️ Meta/CLAUDE-md drift.md`. Capture: any dormant people, archived projects, broken links, or old codifications that need review.
 
-### Step 4b — Multi-edit semantic drift (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when set, otherwise in the vault)
+### Step 4b — Multi-edit semantic drift (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
 VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/scripts}/drift-detection.py"
 ```
 
-(`VAULT_SCRIPTS_DIR` names the scripts folder when the vault keeps it outside the vault; unset, the scripts live in the vault's Meta folder. Steps 4c and 4d use the same form.)
+(`VAULT_SCRIPTS_DIR` names the scripts folder when the vault keeps it outside the vault; unset or empty, the scripts live in the vault's Meta folder. Steps 4c and 4d use the same form.)
 
 It writes a report to `⚙️ Meta/Drift Audit.md`. Lists vault files edited 5+ times in the last 30 days (configurable via `--days`, `--min-edits`, `--top`, `--include`). Codified-rule files at the top are highest-leverage drift candidates. Capture: which rule file shows highest churn, and whether any of the diffs softened a guard or shifted a number without a Decisions/ entry. Skip silently if the script is missing at the path the command resolves. Inspired by Microsoft DELEGATE-52 (arxiv.org/abs/2604.15597) finding that frontier LLMs corrupt ~25% of professional content over 20 edits.
 
-### Step 4c — Cross-document rule conflicts (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when set, otherwise in the vault)
+### Step 4c — Cross-document rule conflicts (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
@@ -129,7 +129,7 @@ python3 "$VAULT_ROOT/⚙️ Meta/scripts/orphan-memo-trend.py"
 
 Reports how many Agent Memory memos are NOT referenced in the `MEMORY.md` index, split into total (mostly expected cold mass) and **non-audit** (`feedback_`/`project_`/`performance_`/`user_` — the actionable hot tier the discoverability close-gate flags), with the delta since last run persisted to `⚙️ Meta/logs/orphan-memo-trend.json`. Policy: `MEMORY.md` is a curated, capped index (~200 lines / 24.4 KB Read-tool cliff), NOT a complete catalog — do NOT drive the count to zero; "orphan" is the correct resting state for cold / superseded memos. Only a RISING non-audit count is a regression (new hot memos written without an index entry — index them with the atomic `memo` / `memo-finalize` helper). Capture: this week's non-audit orphan count + delta. Skip silently if the script is missing.
 
-### Step 4d — Passive captures triage (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when set, otherwise in the vault)
+### Step 4d — Passive captures triage (if the script is installed where the command looks: in `VAULT_SCRIPTS_DIR` when it is set and non-empty, otherwise in the vault)
 
 Run:
 ```bash
