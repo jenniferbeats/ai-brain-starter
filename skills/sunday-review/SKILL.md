@@ -67,7 +67,7 @@ VAULT_ROOT="$VAULT_ROOT" python3 "${VAULT_SCRIPTS_DIR:-$VAULT_ROOT/⚙️ Meta/s
 
 (`VAULT_SCRIPTS_DIR` names the scripts folder when the vault keeps it outside the vault; unset, the scripts live in the vault's Meta folder. Steps 4c and 4d use the same form.)
 
-It writes a report to `⚙️ Meta/Drift Audit.md`. Lists vault files edited 5+ times in the last 30 days (configurable via `--days`, `--min-edits`, `--top`, `--include`). Codified-rule files at the top are highest-leverage drift candidates. Capture: which rule file shows highest churn, and whether any of the diffs softened a guard or shifted a number without a Decisions/ entry. Skip silently if the script is missing at the path the command resolves (not installed in either place). Inspired by Microsoft DELEGATE-52 (arxiv.org/abs/2604.15597) finding that frontier LLMs corrupt ~25% of professional content over 20 edits.
+It writes a report to `⚙️ Meta/Drift Audit.md`. Lists vault files edited 5+ times in the last 30 days (configurable via `--days`, `--min-edits`, `--top`, `--include`). Codified-rule files at the top are highest-leverage drift candidates. Capture: which rule file shows highest churn, and whether any of the diffs softened a guard or shifted a number without a Decisions/ entry. Skip silently if the script is missing at the path the command resolves. Inspired by Microsoft DELEGATE-52 (arxiv.org/abs/2604.15597) finding that frontier LLMs corrupt ~25% of professional content over 20 edits.
 
 ### Step 4c — Cross-document rule conflicts (if the script is installed: in the vault, or in `VAULT_SCRIPTS_DIR`)
 
