@@ -49,6 +49,7 @@ def reason(tool_name, tool_input, cwd):
                "tool_input": tool_input, "cwd": cwd}
     env = dict(os.environ)
     env.pop("JOURNAL_CONTEXT_BYPASS", None)   # the harness itself must not bypass
+    env.pop("VAULT_SCRIPTS_DIR", None)        # in-vault preflight path is what this test pins
     p = subprocess.run([sys.executable, hook], input=json.dumps(payload),
                        capture_output=True, text=True, errors="replace", env=env)
     if p.returncode != 0:
