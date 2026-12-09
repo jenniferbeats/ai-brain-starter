@@ -58,11 +58,11 @@ mkdir -p "$FAKE_VAULT/⚙️ Meta/scripts" "$FAKE_VAULT/⚙️ Meta/Decisions" "
 printf '%s\n' '{"hooks": {}}' > "$FAKE_HOME/.claude/settings.json"
 
 run_heal() {  # runs the wired SessionStart path against the fake account
-  printf '%s' '{}' | run_sandboxed "$FAKE_HOME" env VAULT_ROOT="$FAKE_VAULT" \
+  printf '%s' '{}' | run_sandboxed "$FAKE_HOME" env -u VAULT_SCRIPTS_DIR VAULT_ROOT="$FAKE_VAULT" \
     HEAL_JOURNAL_GUARD_NO_COOLDOWN=1 python3 "$HEAL" 2>/dev/null
 }
 check_only() {  # read-only diagnosis; exit 1 on any gap
-  run_sandboxed "$FAKE_HOME" env VAULT_ROOT="$FAKE_VAULT" python3 "$HEAL" --check-only >/dev/null 2>&1
+  run_sandboxed "$FAKE_HOME" env -u VAULT_SCRIPTS_DIR VAULT_ROOT="$FAKE_VAULT" python3 "$HEAL" --check-only >/dev/null 2>&1
 }
 guard_matchers() {  # prints the sorted PreToolUse matchers the guard is registered under
   python3 - "$FAKE_HOME/.claude/settings.json" <<'PY'
@@ -127,7 +127,7 @@ mkdir -p "$CORRUPT_HOME/.claude"
 printf '%s' '{"env":{"K":"V"},"hooks":{"Stop":[{"hooks":[{"command":"USER_CRITICAL"}]}]}' \
   > "$CORRUPT_HOME/.claude/settings.json"
 before="$(shasum -a 256 "$CORRUPT_HOME/.claude/settings.json" | awk '{print $1}')"
-out="$(printf '%s' '{}' | run_sandboxed "$CORRUPT_HOME" env VAULT_ROOT="$FAKE_VAULT" \
+out="$(printf '%s' '{}' | run_sandboxed "$CORRUPT_HOME" env -u VAULT_SCRIPTS_DIR VAULT_ROOT="$FAKE_VAULT" \
         HEAL_JOURNAL_GUARD_NO_COOLDOWN=1 python3 "$HEAL" 2>/dev/null)"
 rc=$?
 after="$(shasum -a 256 "$CORRUPT_HOME/.claude/settings.json" | awk '{print $1}')"
@@ -141,6 +141,39 @@ if printf '%s' "$out" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read
   ok "surfaces an actionable 'not valid JSON' line instead of claiming a repair"
 else
   bad "corrupt surface line" "expected a 'not valid JSON' notice, got: $out"
+fi
+
+echo "=== 6. VAULT_SCRIPTS_DIR: scripts kept outside the vault are not re-seeded into it ==="
+# A vault that moved its scripts out (VAULT_SCRIPTS_DIR, as the journal and sunday-review
+# skills read it) has no <meta>/scripts/ on purpose. The heal must count the preflight
+# where the skills look, and must not recreate the folder the user retired.
+OUT_VAULT="$(mktemp -d)"; TMPDIRS+=("$OUT_VAULT")
+OUT_SCRIPTS="$(mktemp -d)"; TMPDIRS+=("$OUT_SCRIPTS")
+mkdir -p "$OUT_VAULT/Meta/Decisions" "$OUT_VAULT/Meta/Sessions"
+heal_out() {  # $1 = VAULT_SCRIPTS_DIR value; the wired SessionStart path
+  printf '%s' '{}' | run_sandboxed "$FAKE_HOME" env VAULT_ROOT="$OUT_VAULT" VAULT_SCRIPTS_DIR="$1" \
+    HEAL_JOURNAL_GUARD_NO_COOLDOWN=1 python3 "$HEAL" >/dev/null 2>&1
+}
+check_out() {
+  run_sandboxed "$FAKE_HOME" env VAULT_ROOT="$OUT_VAULT" VAULT_SCRIPTS_DIR="$1" \
+    python3 "$HEAL" --check-only >/dev/null 2>&1
+}
+if check_out "$OUT_SCRIPTS"; then
+  bad "neg control: empty VAULT_SCRIPTS_DIR trips" "no preflight anywhere PASSED --check-only"
+else
+  ok "neg control: no preflight in VAULT_SCRIPTS_DIR nor the vault trips --check-only"
+fi
+cp "$REPO_ROOT/scripts/journal-preflight.py" "$OUT_SCRIPTS/journal-preflight.py"
+if check_out "$OUT_SCRIPTS"; then
+  ok "preflight in VAULT_SCRIPTS_DIR passes --check-only"
+else
+  bad "VAULT_SCRIPTS_DIR counts" "a preflight in VAULT_SCRIPTS_DIR still reports a gap"
+fi
+heal_out "$OUT_SCRIPTS"
+if [ -e "$OUT_VAULT/Meta/scripts" ] || [ -e "$OUT_VAULT/⚙️ Meta/scripts" ]; then
+  bad "no re-seed" "the heal recreated <meta>/scripts/ in a vault that keeps its scripts in VAULT_SCRIPTS_DIR"
+else
+  ok "the heal leaves the vault without <meta>/scripts/"
 fi
 
 echo

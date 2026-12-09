@@ -22,7 +22,9 @@ WHAT IT VERIFIES + REPAIRS  (idempotent, FAIL-OPEN, fast - never a corpus walk)
      install-hooks-user-level.py's OWN merge/interpreter/platformize/write helpers (the
      existing hook-add mechanism), so what lands is byte-identical to a normal install
      and dedups cleanly against a later installer run.
-  2. PREFLIGHT: `journal-preflight.py` is present in the vault's <meta>/scripts/. Repair:
+  2. PREFLIGHT: `journal-preflight.py` is present where /journal looks for it: in
+     $VAULT_SCRIPTS_DIR when that is set and non-empty (scripts kept outside the vault, so
+     the vault's <meta>/scripts/ is never re-seeded), else in the vault's <meta>/scripts/. Repair:
      invoke the existing sync-vault-scripts.sh (sync-vault-scripts.ps1 on Windows) -
      REUSE, never reimplement the vault-script sync.
 
@@ -296,15 +298,22 @@ def resolve_vault(settings: dict, explicit: "str | None" = None) -> "str":
     return ""
 
 
+def _preflight_in(vault: str) -> bool:
+    """journal-preflight.py where /journal looks for it: in VAULT_SCRIPTS_DIR when that is set
+    and non-empty (the scripts live outside the vault), else in the vault's meta scripts."""
+    scripts_dir = os.environ.get("VAULT_SCRIPTS_DIR", "")
+    if scripts_dir and (Path(scripts_dir).expanduser() / PREFLIGHT_BASENAME).is_file():
+        return True
+    return any((Path(vault) / meta / "scripts" / PREFLIGHT_BASENAME).is_file()
+               for meta in ("⚙️ Meta", "Meta"))
+
+
 def preflight_state(settings: dict, explicit_vault: "str | None" = None) -> str:
-    """'ok' | 'missing' | 'no-vault' for journal-preflight.py in the vault's meta scripts."""
+    """'ok' | 'missing' | 'no-vault' for journal-preflight.py where /journal looks for it."""
     vault = resolve_vault(settings, explicit_vault)
     if not vault:
         return "no-vault"
-    for meta in ("⚙️ Meta", "Meta"):
-        if (Path(vault) / meta / "scripts" / PREFLIGHT_BASENAME).is_file():
-            return "ok"
-    return "missing"
+    return "ok" if _preflight_in(vault) else "missing"
 
 
 def diagnose(settings: dict, clone: Path, explicit_vault: "str | None" = None) -> dict:
@@ -381,10 +390,7 @@ def _preflight_present(vault: str) -> bool:
     resolved = vault or resolve_vault(_read_json(Path.home() / ".claude" / "settings.json"))
     if not resolved:
         return False
-    for meta in ("⚙️ Meta", "Meta"):
-        if (Path(resolved) / meta / "scripts" / PREFLIGHT_BASENAME).is_file():
-            return True
-    return False
+    return _preflight_in(resolved)
 
 
 def repair_preflight(clone: Path, vault: str) -> bool:
@@ -618,9 +624,11 @@ def self_test() -> int:
         if not cond:
             fails.append(name)
 
-    # Hermetic: the real account's VAULT_ROOT must not leak into the no-vault control
-    # (self-test runs as its own short-lived process, so a plain pop is enough).
+    # Hermetic: the real account's VAULT_ROOT must not leak into the no-vault control, nor its
+    # VAULT_SCRIPTS_DIR into the preflight controls (self-test runs as its own short-lived
+    # process, so a plain pop is enough).
     os.environ.pop("VAULT_ROOT", None)
+    os.environ.pop("VAULT_SCRIPTS_DIR", None)
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
