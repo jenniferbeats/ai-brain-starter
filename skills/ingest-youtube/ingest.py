@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -104,7 +105,9 @@ _REGISTRY_ID_CELL_RE = re.compile(r"`?(" + _VIDEO_ID + r")`?")
 # Split a table row on pipes that are not escaped as \| inside a cell.
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 _REGISTRY_MIN_CELLS = 6
-_CHANNEL_SUFFIX_RE = re.compile(r"(?<=.)-youtube(?:-channel)?$")
+# A trailing "YouTube Channel" / "YouTube" on a channel name, as words;
+# dropped only when another word comes before it.
+_CHANNEL_SUFFIXES = (("youtube", "channel"), ("youtube",))
 
 
 class ReviewedVideo(NamedTuple):
@@ -136,12 +139,22 @@ class ReviewedRegistry(NamedTuple):
 
 
 def _channel_key(name: str | None) -> str:
-    """Channel name -> lookup key: case and punctuation ignored, and a
-    trailing "YouTube Channel" / "YouTube" dropped, since a registry often
+    """Channel name -> lookup key, in any script. Unicode-normalized (NFKC,
+    so full-width letters and composed / decomposed accents agree) and
+    case-folded; spaces and punctuation are ignored, and a trailing
+    "YouTube Channel" / "YouTube" word is dropped, since a registry often
     names a channel the way its page title does ("X - YouTube Channel")
-    while yt-dlp reports the bare "X"."""
-    key = SLUG_RE.sub("-", (name or "").lower()).strip("-")
-    return _CHANNEL_SUFFIX_RE.sub("", key)
+    while yt-dlp reports the bare "X". A name with no letter or digit keys
+    on nothing."""
+    text = unicodedata.normalize("NFKC", name or "").casefold()
+    words = "".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in text).split()
+    # A mark alone (e.g. the variation selector of an emoji) is no word.
+    words = [w for w in words if any(unicodedata.category(ch)[0] in "LN" for ch in w)]
+    for suffix in _CHANNEL_SUFFIXES:
+        if len(words) > len(suffix) and tuple(words[-len(suffix):]) == suffix:
+            words = words[: -len(suffix)]
+            break
+    return "".join(words)
 
 
 def _plain_cell(cell: str) -> str:

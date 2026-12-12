@@ -369,6 +369,58 @@ with tempfile.TemporaryDirectory() as tmp:
     check(rc == 3 and not any(ln.lower().startswith("batch") for ln in out.splitlines()),
           "13 single video failure: exit code 3 as before, no batch summary", f"rc={rc}")
 
+# ---- 14. Channel names: non-Latin scripts and punctuation (AB#3226) ------------------
+# Scenario 1: a channel written without Latin letters matches its sheet.
+# Scenario 2: punctuation does not split two spellings of one channel.
+for label, registry_channel, video_channel in [
+    ("14a a channel written without Latin letters (園芸)", "園芸", "園芸"),
+    ("14b punctuation does not split Garden.Talks from GardenTalks", "Garden.Talks", "GardenTalks"),
+]:
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = pathlib.Path(tmp) / "vault"
+        vault.mkdir()
+        registry = vault / "Reviewed videos.md"
+        registry.write_text(
+            f"| `AAAAAAAAAAA` | {registry_channel} | Old video | Out | [[Channel sheet]] | 2026-01-10 |\n",
+            encoding="utf-8",
+        )
+        url = watch_url(NEW_ID)
+        stub_network({url: meta(NEW_ID, video_channel)})
+        rc, out, err = run_main([url, "--vault", str(vault), "--registry", str(registry)])
+        notes = written_notes(vault)
+        body = notes[0].read_text(encoding="utf-8") if notes else ""
+        check(rc == 0 and len(notes) == 1 and "Pending review" in body and "[[Channel sheet]]" in body
+              and "Channel sheet" in out,
+              label + ": the new video's note carries the pending-review callout naming that sheet",
+              f"rc={rc} out={out!r} err={err!r}")
+
+# The same key, pure: the forms one channel name takes between a page title,
+# yt-dlp and a hand-typed registry row.
+ACUTE = chr(0x301)  # combining acute accent: «i» + ACUTE is «í» decomposed (NFD)
+VS16 = chr(0xFE0F)  # emoji variation selector, a mark with no letter of its own
+names = yt.parse_reviewed_registry(
+    "| `GGGGGGGGGGG` | Garden Talks | x | Out | [[Garden sheet]] | 2026-01-10 |\n"
+    "| `HHHHHHHHHHH` | 園芸 - YouTube Channel | x | Out | [[Engei sheet]] | 2026-01-10 |\n"
+    "| `IIIIIIIIIII` | Jardín Café | x | Out | [[Jardin sheet]] | 2026-01-10 |\n"
+    "| `KKKKKKKKKKK` | YouTube | x | Out | [[Bare sheet]] | 2026-01-10 |\n"
+    "| `LLLLLLLLLLL` | Комнатные растения | x | Out | [[Plants sheet]] | 2026-01-10 |\n"
+    f"| `MMMMMMMMMMM` | ❤{VS16} | x | Out | [[Heart sheet]] | 2026-01-10 |\n"
+)
+for label, lookup, expected in [
+    ("14c case, spaces, hyphens, underscores and dots do not split a name", "garden_talks", ("Garden sheet",)),
+    ("14d the same name with no spaces at all", "GARDEN-TALKS", ("Garden sheet",)),
+    ("14e full-width letters match their plain form", "Ｇａｒｄｅｎ Ｔａｌｋｓ", ("Garden sheet",)),
+    ("14f a « - YouTube Channel» suffix is dropped after a non-Latin name", "園芸", ("Engei sheet",)),
+    ("14g a decomposed accent (NFD) matches the composed one", f"Jardi{ACUTE}n Cafe{ACUTE}", ("Jardin sheet",)),
+    ("14i a channel named just «YouTube» keeps its name", "youtube", ("Bare sheet",)),
+    ("14j a Cyrillic name matches regardless of case", "КОМНАТНЫЕ РАСТЕНИЯ", ("Plants sheet",)),
+    ("14k a different non-Latin name does not match", "盆栽", ()),
+    ("14m a variation selector alone is no key: two emoji names do not meet on it", f"⭐{VS16}", ()),
+    ("14l a blank name still matches nothing", "  ", ()),
+]:
+    found = names.sheets_for_channel(lookup)
+    check(found == expected, label, repr(found))
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)
