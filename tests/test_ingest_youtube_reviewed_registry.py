@@ -128,9 +128,9 @@ def run_main(argv: list[str], registry_env: str | None = None):
 
 
 def written_notes(vault: pathlib.Path) -> list[pathlib.Path]:
-    """Notes under External Inputs/YouTube/<channel>/: two known levels,
+    """Notes in the script's own output folder, <notes dir>/<channel>/:
     listed one level at a time (no recursive walk)."""
-    youtube_dir = vault / "External Inputs" / "YouTube"
+    youtube_dir = vault / yt.YOUTUBE_NOTES_DIR
     if not youtube_dir.is_dir():
         return []
     return sorted(

@@ -75,6 +75,8 @@ except ImportError:
 VTT_TIMING_RE = re.compile(r"\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}.*")
 VTT_HEADER_RE = re.compile(r"^(WEBVTT|Kind:|Language:|NOTE\s|X-TIMESTAMP-MAP)", re.MULTILINE)
 SLUG_RE = re.compile(r"[^a-z0-9]+")
+# Where the video notes land, relative to the vault root (one folder per channel).
+YOUTUBE_NOTES_DIR = Path("External Inputs") / "YouTube"
 SEED_KEYWORDS = (
     "decision", "framework", "model", "principle", "the lesson is",
     "playbook", "anti-pattern", "case study", "what i learned",
@@ -404,7 +406,7 @@ def write_vault_file(
     """filename_date is a caller-proven-safe digits-and-hyphens date for the
     PATH only -- frontmatter["upload_date"] (rendered below) may be a
     different, preserved-but-quoted raw value."""
-    target_dir = vault_root / "External Inputs" / "YouTube" / channel_slug
+    target_dir = vault_root / YOUTUBE_NOTES_DIR / channel_slug
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{filename_date}-{video_slug}.md"
     yaml_lines = ["---"]
