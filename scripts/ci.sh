@@ -1577,6 +1577,12 @@ PY_DIRECT=(
   # the pre-fix revision, and 12 behaviour legs pin the -C / --git-dir /
   # $VAR fail-open escapes so the fix cannot quietly tighten the gate.
   tests/test_session_lock_redos.py
+  # ingest-youtube's optional reviewed-video registry: an already-reviewed
+  # video is not written (exit 10) unless --reingest, a new video from a
+  # listed channel gets a pending-review callout, a batch counts the skips,
+  # and an unreadable registry never stops the ingest. No network; it fails
+  # whole against the pre-change ingest.py (the registry API is absent).
+  tests/test_ingest_youtube_reviewed_registry.py
   hooks/test_live_session_reap.py
   hooks/test_relocation_orphan_reclaim.py
   hooks/test_worktree_remove_verifies_side_effect.py
