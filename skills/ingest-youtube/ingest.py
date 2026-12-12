@@ -10,13 +10,25 @@ Stdout: human-readable summary.
 Exit non-zero on any failure (no silent partial writes).
 
 Usage:
-    python3 ingest.py <youtube-url> [--vault <path>] [--lang <code>] [--whisper]
+    python3 ingest.py <youtube-url> [<youtube-url> ...] [--vault <path>]
+                      [--lang <code>] [--whisper]
+                      [--registry <path>] [--reingest]
 
 Defaults:
     --vault: $VAULT_ROOT or current dir
     --lang:  en,es (try English first, then Spanish; matches a common
              EN+ES bilingual default for users with multilingual content)
     --whisper: off (Whisper fallback is opt-in for cost reasons)
+    --registry: $YOUTUBE_REVIEWED_REGISTRY, a relative path resolving against
+             the vault root; unset means no reviewed-video check at all
+
+Reviewed-video registry (optional): a Markdown table in the vault with one
+row per video already reviewed for relevance:
+    | `<11-char video ID>` | <channel or series> | <title> | <destination> | [[<usage sheet>]] | <YYYY-MM-DD> |
+A video whose ID is listed is not written (exit EXIT_ALREADY_REVIEWED) unless
+--reingest is passed. A new video from a listed channel is written with a
+pending-review callout. A configured registry that cannot be read never stops
+the ingest: one line says so and the run goes on.
 """
 from __future__ import annotations
 
@@ -28,8 +40,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
+from typing import NamedTuple
 
 # Guarded (MYC-4701): _shared may be unreachable on an install that
 # predates bootstrap.sh's _shared copy step, or a deployed copy may
@@ -70,6 +85,170 @@ SEED_KEYWORDS = (
 def slugify(text: str, max_len: int = 60) -> str:
     s = SLUG_RE.sub("-", text.lower()).strip("-")
     return s[:max_len].rstrip("-") or "untitled"
+
+
+# ---- Reviewed-video registry ------------------------------------------------
+# Exit code for "nothing written because the registry says this video was
+# already reviewed". Distinct from the failure codes 1-5 above and below.
+EXIT_ALREADY_REVIEWED = 10
+REVIEWED_REGISTRY_ENV = "YOUTUBE_REVIEWED_REGISTRY"
+
+_VIDEO_ID = r"[A-Za-z0-9_-]{11}"
+_URL_VIDEO_ID_RES = (
+    re.compile(r"[?&]v=(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
+    re.compile(r"youtu\.be/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
+    re.compile(r"/(?:shorts|embed|live|v)/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
+)
+_REGISTRY_ID_CELL_RE = re.compile(r"`?(" + _VIDEO_ID + r")`?")
+# Split a table row on pipes that are not escaped as \| inside a cell.
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+_REGISTRY_MIN_CELLS = 6
+_CHANNEL_SUFFIX_RE = re.compile(r"(?<=.)-youtube(?:-channel)?$")
+
+
+class ReviewedVideo(NamedTuple):
+    video_id: str
+    channel: str
+    title: str
+    destination: str
+    sheet: str
+    reviewed_on: str
+
+
+class ReviewedRegistry(NamedTuple):
+    videos: Mapping[str, ReviewedVideo]
+    sheets_by_channel: Mapping[str, tuple]
+
+    def reviewed(self, video_id: str | None) -> ReviewedVideo | None:
+        return self.videos.get(video_id) if video_id else None
+
+    def sheets_for_channel(self, *channel_names: str) -> tuple:
+        """Sheets listed for any of CHANNEL_NAMES (channel, uploader...),
+        matched ignoring case and punctuation, each sheet once, in order."""
+        found: list[str] = []
+        for name in channel_names:
+            key = _channel_key(name)
+            for sheet in self.sheets_by_channel.get(key, ()) if key else ():
+                if sheet not in found:
+                    found.append(sheet)
+        return tuple(found)
+
+
+def _channel_key(name: str | None) -> str:
+    """Channel name -> lookup key: case and punctuation ignored, and a
+    trailing "YouTube Channel" / "YouTube" dropped, since a registry often
+    names a channel the way its page title does ("X - YouTube Channel")
+    while yt-dlp reports the bare "X"."""
+    key = SLUG_RE.sub("-", (name or "").lower()).strip("-")
+    return _CHANNEL_SUFFIX_RE.sub("", key)
+
+
+def _plain_cell(cell: str) -> str:
+    """One registry cell as plain one-line text: unescape \\|, drop the
+    [[ ]] of a wikilink (and its |alias), flatten and sanitize."""
+    text = " ".join(cell.replace("\\|", "|").split())
+    if text.startswith("[[") and text.endswith("]]"):
+        text = text[2:-2].split("|", 1)[0].strip()
+    return sanitize_third_party_text(text) or ""
+
+
+def parse_reviewed_registry(registry_text: str) -> ReviewedRegistry:
+    """Pure: Markdown text -> registry. Rows whose first cell is not an
+    11-character video ID (header, separator, prose) are skipped. A repeated
+    ID keeps its last row."""
+    videos: dict[str, ReviewedVideo] = {}
+    for line in registry_text.splitlines():
+        row = line.strip()
+        if not row.startswith("|"):
+            continue
+        cells = [c.strip() for c in _UNESCAPED_PIPE_RE.split(row.strip("|"))]
+        if len(cells) < _REGISTRY_MIN_CELLS:
+            continue
+        id_match = _REGISTRY_ID_CELL_RE.fullmatch(cells[0])
+        if not id_match:
+            continue
+        video_id = id_match.group(1)
+        videos[video_id] = ReviewedVideo(
+            video_id=video_id,
+            channel=_plain_cell(cells[1]),
+            title=_plain_cell("|".join(cells[2:-3])),
+            destination=_plain_cell(cells[-3]),
+            sheet=_plain_cell(cells[-2]),
+            reviewed_on=_plain_cell(cells[-1]),
+        )
+    sheets_by_channel: dict[str, tuple] = {}
+    for entry in videos.values():
+        key = _channel_key(entry.channel)
+        if key and entry.sheet and entry.sheet not in sheets_by_channel.get(key, ()):
+            sheets_by_channel[key] = sheets_by_channel.get(key, ()) + (entry.sheet,)
+    return ReviewedRegistry(MappingProxyType(videos), MappingProxyType(sheets_by_channel))
+
+
+def video_id_from_url(url: str) -> str | None:
+    """Pure: the 11-character video ID in a watch / youtu.be / shorts /
+    embed / live URL, or None. Lets an already-reviewed video be settled
+    before any network call."""
+    for pattern in _URL_VIDEO_ID_RES:
+        found = pattern.search(url)
+        if found:
+            return found.group(1)
+    return None
+
+
+def resolve_registry_path(cli_value: str | None, env_value: str | None, vault_root: Path) -> Path | None:
+    """Pure: --registry wins over the environment; a relative path resolves
+    against the vault root; unset or blank means no registry."""
+    chosen = (cli_value or "").strip() or (env_value or "").strip()
+    if not chosen:
+        return None
+    path = Path(chosen).expanduser()
+    return path if path.is_absolute() else vault_root / path
+
+
+def load_reviewed_registry(path: Path) -> tuple[ReviewedRegistry | None, str | None]:
+    """I/O edge: (registry, None) when readable, (None, reason) when not."""
+    try:
+        registry_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as problem:
+        return None, f"{type(problem).__name__}: {problem}"
+    registry = parse_reviewed_registry(registry_text)
+    if not registry.videos:
+        return None, "no row with an 11-character video ID"
+    return registry, None
+
+
+def _sheet_link(sheet: str) -> str:
+    return f"[[{sheet}]]" if sheet else "(no sheet named)"
+
+
+def already_reviewed_notice(entry: ReviewedVideo) -> str:
+    where = f", judged against {_sheet_link(entry.sheet)}" if entry.sheet else ""
+    return (
+        f"Already reviewed on {entry.reviewed_on or 'an unrecorded date'}: "
+        f"{entry.destination or 'no destination recorded'}{where}. "
+        f"Not written ({entry.video_id}). Bring it back only by decision: "
+        f"re-run with --reingest."
+    )
+
+
+def pending_review_callout(prior: ReviewedVideo | None, channel_sheets: tuple) -> str:
+    """The callout that opens the body of a note that still needs judging:
+    a re-ingested video carries its earlier verdict; a new video from a
+    channel with a usage sheet names that sheet."""
+    if prior is not None:
+        return (
+            "> [!todo] Pending review (re-ingested)\n"
+            f"> Reviewed before on {prior.reviewed_on or 'an unrecorded date'}: "
+            f"{prior.destination or 'no destination recorded'}, sheet {_sheet_link(prior.sheet)}.\n"
+            "> Brought back by explicit decision. Judge it again against the current sheet "
+            "and update its registry row."
+        )
+    links = ", ".join(_sheet_link(sheet) for sheet in channel_sheets)
+    return (
+        "> [!todo] Pending review\n"
+        f"> This channel already has a usage sheet: {links}. "
+        "Judge this video against it before it stays."
+    )
 
 
 def require_bin(name: str) -> str:
@@ -289,12 +468,39 @@ def write_seed_stub(
     return target
 
 
+_WRITTEN = "written"
+_SKIPPED = "skipped"
+
+
+def _open_registry(cli_value: str | None, vault_root: Path) -> ReviewedRegistry | None:
+    """The configured registry, or None. Configured but unusable: one line
+    on stderr and the ingest goes on without the check."""
+    registry_path = resolve_registry_path(cli_value, os.environ.get(REVIEWED_REGISTRY_ENV), vault_root)
+    if registry_path is None:
+        return None
+    registry, reason = load_reviewed_registry(registry_path)
+    if registry is None:
+        sys.stderr.write(
+            f"Reviewed-video registry not read ({registry_path}): {reason}. "
+            "Going on without the already-reviewed check.\n"
+        )
+    return registry
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Ingest a YouTube video transcript into the vault")
-    parser.add_argument("url", help="YouTube video URL")
+    parser = argparse.ArgumentParser(description="Ingest YouTube video transcripts into the vault")
+    parser.add_argument("urls", nargs="+", metavar="url", help="YouTube video URL (one or more)")
     parser.add_argument("--vault", default=None, help="Vault root path (default: $VAULT_ROOT or .)")
     parser.add_argument("--lang", default="en,es", help="Comma-separated language preference")
     parser.add_argument("--whisper", action="store_true", help="Enable Whisper fallback if no subs")
+    parser.add_argument(
+        "--registry", default=None,
+        help=f"Reviewed-video registry note (default: ${REVIEWED_REGISTRY_ENV}; relative to the vault)",
+    )
+    parser.add_argument(
+        "--reingest", action="store_true",
+        help="Write a video even if the registry says it was already reviewed (the user's decision)",
+    )
     args = parser.parse_args()
 
     vault_root = Path(args.vault or os.environ.get("VAULT_ROOT") or ".").resolve()
@@ -302,11 +508,53 @@ def main() -> int:
         sys.stderr.write(f"Vault root not a directory: {vault_root}\n")
         return 1
 
+    registry = _open_registry(args.registry, vault_root)
+    is_batch = len(args.urls) > 1
+    outcomes: list[str] = []
+    failure_codes: list[int] = []
+    for url in args.urls:
+        try:
+            outcomes.append(_ingest_url(url, args, vault_root, registry))
+        except SystemExit as stop:
+            # The helpers above exit on a per-video failure. One video failing
+            # must not stop a batch; a single video keeps its exit code as is.
+            if not is_batch:
+                raise
+            code = stop.code if isinstance(stop.code, int) and stop.code else 1
+            failure_codes.append(code)
+            sys.stderr.write(f"Failed ({code}): {url}\n")
+
+    skipped = outcomes.count(_SKIPPED)
+    if is_batch:
+        print(
+            f"Batch summary: {len(args.urls)} videos, {outcomes.count(_WRITTEN)} written, "
+            f"{skipped} skipped as already reviewed, {len(failure_codes)} failed."
+        )
+    if failure_codes:
+        return failure_codes[0]
+    return EXIT_ALREADY_REVIEWED if skipped else 0
+
+
+def _ingest_url(url: str, args: argparse.Namespace, vault_root: Path, registry: ReviewedRegistry | None) -> str:
+    """Ingest one video; returns _WRITTEN or _SKIPPED. Exits on failure,
+    like the helpers it calls."""
+    # Settle an already-reviewed video from its URL, before any network call.
+    prior = registry.reviewed(video_id_from_url(url)) if registry else None
+    if prior is not None and not args.reingest:
+        print(already_reviewed_notice(prior))
+        return _SKIPPED
+
     ytdlp = require_bin("yt-dlp")
     prefs = [c.strip() for c in args.lang.split(",") if c.strip()]
 
-    meta = fetch_metadata(args.url, ytdlp)
+    meta = fetch_metadata(url, ytdlp)
     video_id = meta.get("id", "unknown")
+    if prior is None and registry is not None:
+        # The URL form was not one video_id_from_url knows: check the real ID.
+        prior = registry.reviewed(video_id)
+        if prior is not None and not args.reingest:
+            print(already_reviewed_notice(prior))
+            return _SKIPPED
     # Sanitized immediately: a lone surrogate or a C1/noncharacter would
     # otherwise abort the write or break the YAML parse. Needed before
     # guard_untrusted_body ever runs, since with no transcript the raw
@@ -340,7 +588,7 @@ def main() -> int:
     # upload_date ends up holding for the frontmatter.
     filename_date = upload_date if _SAFE_DATE_RE.fullmatch(upload_date) else datetime.now().strftime("%Y-%m-%d")
 
-    listing = list_subs(args.url, ytdlp)
+    listing = list_subs(url, ytdlp)
     manual, auto = parse_available_subs(listing)
     pick = pick_lang(prefs, manual, auto)
 
@@ -352,7 +600,7 @@ def main() -> int:
     if pick:
         lang_code, sub_source = pick
         with tempfile.TemporaryDirectory() as td:
-            vtt = download_subs(args.url, lang_code, sub_source, ytdlp, Path(td))
+            vtt = download_subs(url, lang_code, sub_source, ytdlp, Path(td))
             transcript, raw_cues = clean_vtt(vtt)
     elif args.whisper:
         sys.stderr.write("Whisper fallback requested but not yet implemented in v0.1.\n")
@@ -370,7 +618,7 @@ def main() -> int:
         f"No subtitles or auto-captions available for this video.\n\n"
         f"To capture this transcript, either re-run with `--whisper` (requires whisper-cpp installed) "
         f"or use the YouTube Studio caption editor on the source video.\n\n"
-        f"Source: {args.url}\n"
+        f"Source: {url}\n"
     )
 
     # scan_text covers the TITLE too (`body` alone omits it whenever a real
@@ -380,11 +628,31 @@ def main() -> int:
         body, "youtube", scan_text="\n".join([title, raw_cues or transcript])
     )
 
+    # Pending review: a re-ingested video, or a new one from a channel that
+    # already has a usage sheet. The callout is program text from the user's
+    # own registry, so it goes OUTSIDE the third-party fence, above it.
+    review_notice = ""
+    channel_sheets: tuple = ()
+    if prior is not None:
+        review_notice = (
+            f"Re-ingested by explicit decision: reviewed before on {prior.reviewed_on}, "
+            f"{prior.destination}. The note is marked pending review."
+        )
+    elif registry is not None:
+        channel_sheets = registry.sheets_for_channel(channel, meta.get("uploader") or "")
+        if channel_sheets:
+            review_notice = (
+                f"This channel has a usage sheet ({', '.join(channel_sheets)}): "
+                "the video is written as pending review, to be judged against that sheet."
+            )
+    if review_notice:
+        body = pending_review_callout(prior, channel_sheets) + "\n\n" + body
+
     fm = {
         "type": "external-input",
         "source": "youtube",
         "video_id": video_id,
-        "url": args.url,
+        "url": url,
         "channel": channel,
         "channel_url": meta.get("channel_url", ""),
         "title": title,
@@ -406,7 +674,7 @@ def main() -> int:
     seed_paths: list[Path] = []
     if seeds:
         seed_paths.append(
-            write_seed_stub(vault_root, filename_date, channel_slug, video_id, seeds, args.url, target)
+            write_seed_stub(vault_root, filename_date, channel_slug, video_id, seeds, url, target)
         )
 
     seed_str = f" Seeds at: {', '.join(str(p) for p in seed_paths)}." if seed_paths else ""
@@ -415,7 +683,9 @@ def main() -> int:
         f"Wrote {word_count} words to {target}. "
         f"Language: {lang_code}. Subtitle source: {sub_source}.{seed_str}{scan_str}"
     )
-    return 0
+    if review_notice:
+        print(review_notice)
+    return _WRITTEN
 
 
 if __name__ == "__main__":

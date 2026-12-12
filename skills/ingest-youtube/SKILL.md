@@ -57,8 +57,33 @@ When invoked:
 
 1. Parse arguments: URL (single-video) or channel handle (channel mode), `--days N` (channel mode only, default 14), `--lang <code>` (override default `en,es`).
 2. Single-video mode: hand the URL to `ingest.py`. The script handles `yt-dlp` calls, VTT cleanup, vault write, and seed stub creation.
-3. Channel mode: enumerate the last N days of uploads via `yt-dlp --flat-playlist --print-json --dateafter <date> https://www.youtube.com/<channel>`. Pass each video URL to `ingest.py` in sequence.
-4. Surface the summary to the user. If seed stubs were created, list the file paths.
+3. Channel mode: enumerate the last N days of uploads via `yt-dlp --flat-playlist --print-json --dateafter <date> https://www.youtube.com/<channel>`. Pass **all** the video URLs to ONE `ingest.py` call (it takes several), so its closing `Batch summary:` line counts what was written, what was skipped as already reviewed, and what failed. One failing video does not stop the rest.
+4. Surface the summary to the user. If seed stubs were created, list the file paths. If the run skipped videos as already reviewed (exit code 10), say how many and relay each `Already reviewed on …` line as printed.
+
+## Reviewed-video registry (optional)
+
+A vault that reviews its YouTube notes for relevance, and moves some out of the vault afterwards, needs a way to know that a video was already judged once its note is gone. The registry is that memory: one Markdown table, anywhere in the vault, with one row per reviewed video.
+
+```markdown
+| Video ID | Channel or series | Video | Destination | Sheet | Reviewed |
+|---|---|---|---|---|---|
+| `AAAAAAAAAAA` | Garden Talks | How to prune | Excerpt | [[Gardening · Usage sheet]] | 2026-01-10 |
+```
+
+*(Example only: replace with your own. Column names and destination words are yours; the script reads the columns by position: the 11-character video ID first, then channel, title, destination, the sheet that judged it, and the review date.)*
+
+**Turn it on** by pointing the script at the note: `--registry <path>`, or the `YOUTUBE_REVIEWED_REGISTRY` environment variable. A relative path resolves against the vault root. Unset means no check at all, exactly as before.
+
+**What it does:**
+
+- **The video's ID is in the registry:** nothing is written. The script prints `Already reviewed on <date>: <destination>, judged against [[<sheet>]]. Not written (<id>)…` and exits **10**. The ID is read from the URL first, so a known video costs no network call; an unusual URL form is checked again against the ID in the metadata.
+- **Bringing it back is the user's decision, never the agent's.** Pass `--reingest` only after the user says so for that video (a past review can go stale, e.g. when the user's focus changed since). The note is then written with a `> [!todo] Pending review (re-ingested)` callout that carries the earlier verdict, so it is judged again against the current sheet; update its registry row afterwards.
+- **The ID is new but its channel is in the registry:** the note is written with a `> [!todo] Pending review` callout naming the channel's sheet(s), and the run says so. Judge the video against that sheet before it stays. Channel names match ignoring case, punctuation and a trailing "YouTube Channel" / "YouTube".
+- **The registry is configured but missing or unreadable:** the ingest goes on, and one line on stderr says the registry was not read and why. It never fails silently and never blocks an ingest.
+
+The callouts sit in the note body, above the fenced transcript, so they need no new frontmatter field.
+
+Exit codes: `0` everything written · `10` nothing failed but at least one video was skipped as already reviewed · `1`-`5` a failure (in a batch, the first failure's code; the other videos still run).
 
 ## Output contract
 
@@ -89,6 +114,8 @@ Capture seed stubs at `⚙️ Meta/Captures/<date>-youtube-<channel-slug>-<video
 ## Idempotency
 
 Re-ingesting the same video URL overwrites the same vault file (the path is deterministic from `channel-slug + upload-date + video-slug`). The seed stub filenames hash the video_id, so the same source video produces the same stub filename across re-runs. Re-runs refresh, never duplicate.
+
+This only covers videos whose note is still in the vault. A video reviewed and moved out is caught by the optional reviewed-video registry above, not by the path.
 
 ## Acceptance test
 
