@@ -216,7 +216,8 @@ def video_id_from_url(url: str) -> str | None:
 
 def resolve_registry_path(cli_value: str | None, env_value: str | None, vault_root: Path) -> Path | None:
     """Pure: --registry wins over the environment; a relative path resolves
-    against the vault root; unset or blank means no registry."""
+    against the vault root; unset or blank means no registry. A ~user that
+    does not exist raises RuntimeError (from Path.expanduser)."""
     chosen = (cli_value or "").strip() or (env_value or "").strip()
     if not chosen:
         return None
@@ -494,7 +495,15 @@ _SKIPPED = "skipped"
 def _open_registry(cli_value: str | None, vault_root: Path) -> ReviewedRegistry | None:
     """The configured registry, or None. Configured but unusable: one line
     on stderr and the ingest goes on without the check."""
-    registry_path = resolve_registry_path(cli_value, os.environ.get(REVIEWED_REGISTRY_ENV), vault_root)
+    configured = (cli_value or "").strip() or os.environ.get(REVIEWED_REGISTRY_ENV, "").strip()
+    try:
+        registry_path = resolve_registry_path(cli_value, os.environ.get(REVIEWED_REGISTRY_ENV), vault_root)
+    except RuntimeError as problem:
+        sys.stderr.write(
+            f"Reviewed-video registry not read ({configured}): {problem}. "
+            "Going on without the already-reviewed check.\n"
+        )
+        return None
     if registry_path is None:
         return None
     registry, reason = load_reviewed_registry(registry_path)
@@ -542,6 +551,14 @@ def main() -> int:
             code = stop.code if isinstance(stop.code, int) and stop.code else 1
             failure_codes.append(code)
             sys.stderr.write(f"Failed ({code}): {url}\n")
+        except Exception as problem:
+            # Anything else that goes wrong with one video (a note that cannot
+            # be written, say) is that video's failure too: the batch goes on
+            # and still prints its summary. A single video raises as before.
+            if not is_batch:
+                raise
+            failure_codes.append(1)
+            sys.stderr.write(f"Failed (1): {url}: {type(problem).__name__}: {problem}\n")
 
     skipped = outcomes.count(_SKIPPED)
     if is_batch:

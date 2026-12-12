@@ -274,6 +274,7 @@ with tempfile.TemporaryDirectory() as tmp:
 for label, make_path in [
     ("missing file", lambda vault: vault / "No such registry.md"),
     ("a directory, not a file", lambda vault: vault),
+    ("a ~user that does not exist", lambda vault: "~no-such-user-ab3216/Reviewed videos.md"),
 ]:
     with tempfile.TemporaryDirectory() as tmp:
         vault, _ = new_vault(tmp)
@@ -331,6 +332,30 @@ with tempfile.TemporaryDirectory() as tmp:
     check(len(written_notes(vault)) == 1 and len(summary) == 1 and "1 failed" in summary[0],
           "12a batch: the next video still runs after a failure, and the failure is counted", repr(summary))
     check(rc == 3, "12b batch with a failure: exits with that failure's code", f"rc={rc}")
+
+with tempfile.TemporaryDirectory() as tmp:
+    vault, registry = new_vault(tmp)
+    urls = [watch_url("XXXXXXXXXXX"), watch_url(NEW_ID)]
+    stub_network({urls[0]: meta("XXXXXXXXXXX", "Somebody Else", "Disk full"),
+                  urls[1]: meta(NEW_ID, "Somebody Else", "Still written")})
+    real_write_vault_file = yt.write_vault_file
+
+    def write_or_fail(*args, **kwargs):
+        if "XXXXXXXXXXX" in repr(args) + repr(kwargs):
+            raise OSError(28, "No space left on device")
+        return real_write_vault_file(*args, **kwargs)
+
+    yt.write_vault_file = write_or_fail
+    try:
+        rc, out, err = run_main([*urls, "--vault", str(vault), "--registry", str(registry)])
+    finally:
+        yt.write_vault_file = real_write_vault_file
+    summary = [ln for ln in out.splitlines() if ln.lower().startswith("batch")]
+    check(len(written_notes(vault)) == 1 and len(summary) == 1 and "1 failed" in summary[0],
+          "12c batch: a note that cannot be written is that video's failure; the rest runs and the summary prints",
+          f"summary={summary!r} err={err!r}")
+    check(rc == 1 and "OSError" in err, "12d batch with a write error: exits 1 and names the error",
+          f"rc={rc} err={err!r}")
 
 # ---- 13. A single failing video keeps its old exit code ------------------------------
 with tempfile.TemporaryDirectory() as tmp:
