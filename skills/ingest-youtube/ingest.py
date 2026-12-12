@@ -96,10 +96,12 @@ EXIT_ALREADY_REVIEWED = 10
 REVIEWED_REGISTRY_ENV = "YOUTUBE_REVIEWED_REGISTRY"
 
 _VIDEO_ID = r"[A-Za-z0-9_-]{11}"
+# Path forms first: in youtu.be/<id>?v=<other> the path names the video,
+# and a stray ?v= must not make a new video look like a reviewed one.
 _URL_VIDEO_ID_RES = (
-    re.compile(r"[?&]v=(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
     re.compile(r"youtu\.be/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
     re.compile(r"/(?:shorts|embed|live|v)/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
+    re.compile(r"[?&]v=(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
 )
 _REGISTRY_ID_CELL_RE = re.compile(r"`?(" + _VIDEO_ID + r")`?")
 # Split a table row on pipes that are not escaped as \| inside a cell.

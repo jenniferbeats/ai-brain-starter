@@ -57,7 +57,7 @@ When invoked:
 
 1. Parse arguments: URL (single-video) or channel handle (channel mode), `--days N` (channel mode only, default 14), `--lang <code>` (override default `en,es`).
 2. Single-video mode: hand the URL to `ingest.py`. The script handles `yt-dlp` calls, VTT cleanup, vault write, and seed stub creation.
-3. Channel mode: enumerate the last N days of uploads via `yt-dlp --flat-playlist --print-json --dateafter <date> https://www.youtube.com/<channel>`. Pass **all** the video URLs to ONE `ingest.py` call (it takes several), so its closing `Batch summary:` line counts what was written, what was skipped as already reviewed, and what failed. One failing video does not stop the rest.
+3. Channel mode: enumerate the last N days of uploads via `yt-dlp --flat-playlist --print-json --dateafter <date> https://www.youtube.com/<channel>`. Pass **all** the video URLs to ONE `ingest.py` call (it takes several), so its closing `Batch summary:` line (printed whenever two or more URLs are passed) counts what was written, what was skipped as already reviewed, and what failed. With a single URL there is no summary line: its own `Wrote …` or `Already reviewed …` line and the exit code say the same. One failing video does not stop the rest.
 4. Surface the summary to the user. If seed stubs were created, list the file paths. If the run skipped videos as already reviewed (exit code 10), say how many and relay each `Already reviewed on …` line as printed.
 
 ## Reviewed-video registry (optional)

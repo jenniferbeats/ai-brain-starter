@@ -180,6 +180,7 @@ for label, url, expected in [
     ("watch", "https://www.youtube.com/watch?v=AAAAAAAAAAA&t=10s", "AAAAAAAAAAA"),
     ("watch, v not first", "https://www.youtube.com/watch?feature=share&v=CCCCCCCCC-_", "CCCCCCCCC-_"),
     ("short link", "https://youtu.be/AAAAAAAAAAA?si=xyz", "AAAAAAAAAAA"),
+    ("short link with a stray ?v=", "https://youtu.be/ZZZZZZZZZZZ?v=AAAAAAAAAAA", "ZZZZZZZZZZZ"),
     ("shorts", "https://www.youtube.com/shorts/AAAAAAAAAAA", "AAAAAAAAAAA"),
     ("embed", "https://www.youtube.com/embed/AAAAAAAAAAA", "AAAAAAAAAAA"),
     ("live", "https://www.youtube.com/live/AAAAAAAAAAA?feature=share", "AAAAAAAAAAA"),
