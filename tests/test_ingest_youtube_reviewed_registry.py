@@ -396,28 +396,26 @@ for label, registry_channel, video_channel in [
 
 # The same key, pure: the forms one channel name takes between a page title,
 # yt-dlp and a hand-typed registry row.
+ACUTE = chr(0x301)  # combining acute accent: «i» + ACUTE is «í» decomposed (NFD)
+VS16 = chr(0xFE0F)  # emoji variation selector, a mark with no letter of its own
 names = yt.parse_reviewed_registry(
     "| `GGGGGGGGGGG` | Garden Talks | x | Out | [[Garden sheet]] | 2026-01-10 |\n"
     "| `HHHHHHHHHHH` | 園芸 - YouTube Channel | x | Out | [[Engei sheet]] | 2026-01-10 |\n"
     "| `IIIIIIIIIII` | Jardín Café | x | Out | [[Jardin sheet]] | 2026-01-10 |\n"
-    "| `JJJJJJJJJJJ` | 🌱🌱 | x | Out | [[Sprout sheet]] | 2026-01-10 |\n"
     "| `KKKKKKKKKKK` | YouTube | x | Out | [[Bare sheet]] | 2026-01-10 |\n"
     "| `LLLLLLLLLLL` | Комнатные растения | x | Out | [[Plants sheet]] | 2026-01-10 |\n"
-    "| `MMMMMMMMMMM` | ❤️ | x | Out | [[Heart sheet]] | 2026-01-10 |\n"
+    f"| `MMMMMMMMMMM` | ❤{VS16} | x | Out | [[Heart sheet]] | 2026-01-10 |\n"
 )
 for label, lookup, expected in [
     ("14c case, spaces, hyphens, underscores and dots do not split a name", "garden_talks", ("Garden sheet",)),
     ("14d the same name with no spaces at all", "GARDEN-TALKS", ("Garden sheet",)),
     ("14e full-width letters match their plain form", "Ｇａｒｄｅｎ Ｔａｌｋｓ", ("Garden sheet",)),
     ("14f a « - YouTube Channel» suffix is dropped after a non-Latin name", "園芸", ("Engei sheet",)),
-    ("14g a decomposed accent (NFD) matches the composed one", "Jardín Café", ("Jardin sheet",)),
-    ("14h a name made only of symbols still has a key", "🌱🌱", ("Sprout sheet",)),
+    ("14g a decomposed accent (NFD) matches the composed one", f"Jardi{ACUTE}n Cafe{ACUTE}", ("Jardin sheet",)),
     ("14i a channel named just «YouTube» keeps its name", "youtube", ("Bare sheet",)),
     ("14j a Cyrillic name matches regardless of case", "КОМНАТНЫЕ РАСТЕНИЯ", ("Plants sheet",)),
     ("14k a different non-Latin name does not match", "盆栽", ()),
-    ("14m two emoji names do not meet on their variation selector", "⭐️", ()),
-    ("14n an emoji name with a variation selector matches itself", "❤️", ("Heart sheet",)),
-    ("14o an emoji name matches with or without its variation selector", "🌱️🌱️", ("Sprout sheet",)),
+    ("14m a variation selector alone is no key: two emoji names do not meet on it", f"⭐{VS16}", ()),
     ("14l a blank name still matches nothing", "  ", ()),
 ]:
     found = names.sheets_for_channel(lookup)

@@ -145,8 +145,7 @@ def _channel_key(name: str | None) -> str:
     "YouTube Channel" / "YouTube" word is dropped, since a registry often
     names a channel the way its page title does ("X - YouTube Channel")
     while yt-dlp reports the bare "X". A name with no letter or digit keys
-    on its symbols (spaces and marks such as an emoji's variation selector
-    left out); a blank name keys on nothing."""
+    on nothing."""
     text = unicodedata.normalize("NFKC", name or "").casefold()
     words = "".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in text).split()
     # A mark alone (e.g. the variation selector of an emoji) is no word.
@@ -155,9 +154,7 @@ def _channel_key(name: str | None) -> str:
         if len(words) > len(suffix) and tuple(words[-len(suffix):]) == suffix:
             words = words[: -len(suffix)]
             break
-    return "".join(words) or "".join(
-        ch for ch in text if not ch.isspace() and unicodedata.category(ch)[0] != "M"
-    )
+    return "".join(words)
 
 
 def _plain_cell(cell: str) -> str:
