@@ -186,6 +186,12 @@ for label, url, expected in [
     ("live", "https://www.youtube.com/live/AAAAAAAAAAA?feature=share", "AAAAAAAAAAA"),
     ("channel handle", "https://www.youtube.com/@gardentalks", None),
     ("too long an ID", "https://www.youtube.com/watch?v=AAAAAAAAAAAA", None),
+    ("watch with a video path in the fragment", "https://www.youtube.com/watch?v=ZZZZZZZZZZZ#/shorts/AAAAAAAAAAA", "ZZZZZZZZZZZ"),
+    ("short link with a short link in the fragment", "https://youtu.be/ZZZZZZZZZZZ#youtu.be/AAAAAAAAAAA", "ZZZZZZZZZZZ"),
+    ("watch with a video path in another parameter", "https://www.youtube.com/watch?v=ZZZZZZZZZZZ&ref=youtu.be/AAAAAAAAAAA", "ZZZZZZZZZZZ"),
+    ("only the fragment names a video", "https://www.youtube.com/@gardentalks#watch?v=AAAAAAAAAAA", None),
+    ("mobile host", "https://m.youtube.com/watch?v=AAAAAAAAAAA", "AAAAAAAAAAA"),
+    ("no scheme", "youtu.be/AAAAAAAAAAA", "AAAAAAAAAAA"),
 ]:
     got = yt.video_id_from_url(url)
     check(got == expected, f"2 video ID from URL: {label}", f"got {got!r}")

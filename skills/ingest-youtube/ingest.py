@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple
+from urllib.parse import parse_qs, urlsplit
 
 # Guarded (MYC-4701): _shared may be unreachable on an install that
 # predates bootstrap.sh's _shared copy step, or a deployed copy may
@@ -96,13 +97,9 @@ EXIT_ALREADY_REVIEWED = 10
 REVIEWED_REGISTRY_ENV = "YOUTUBE_REVIEWED_REGISTRY"
 
 _VIDEO_ID = r"[A-Za-z0-9_-]{11}"
-# Path forms first: in youtu.be/<id>?v=<other> the path names the video,
-# and a stray ?v= must not make a new video look like a reviewed one.
-_URL_VIDEO_ID_RES = (
-    re.compile(r"youtu\.be/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
-    re.compile(r"/(?:shorts|embed|live|v)/(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
-    re.compile(r"[?&]v=(" + _VIDEO_ID + r")(?![A-Za-z0-9_-])"),
-)
+_VIDEO_ID_RE = re.compile(_VIDEO_ID)
+# youtube.com/<prefix>/<id> forms; any other youtube.com URL reads ?v=.
+_URL_PATH_ID_PREFIXES = frozenset({"shorts", "embed", "live", "v"})
 _REGISTRY_ID_CELL_RE = re.compile(r"`?(" + _VIDEO_ID + r")`?")
 # Split a table row on pipes that are not escaped as \| inside a cell.
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
@@ -191,12 +188,30 @@ def parse_reviewed_registry(registry_text: str) -> ReviewedRegistry:
 def video_id_from_url(url: str) -> str | None:
     """Pure: the 11-character video ID in a watch / youtu.be / shorts /
     embed / live URL, or None. Lets an already-reviewed video be settled
-    before any network call."""
-    for pattern in _URL_VIDEO_ID_RES:
-        found = pattern.search(url)
-        if found:
-            return found.group(1)
-    return None
+    before any network call.
+
+    The URL is read by its parts, never searched as one string: on youtu.be
+    only the first path segment names the video; elsewhere only a known path
+    form or the ?v= parameter does; the fragment is never read. So a stray
+    ?v=, or a video path inside the fragment or another parameter, cannot
+    make a new video look like a reviewed one. Any other form gives None,
+    and the caller checks the ID in the metadata instead."""
+    text = url.strip()
+    if "//" not in text:
+        text = "https://" + text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    segments = [segment for segment in parts.path.split("/") if segment]
+    if host == "youtu.be" or host.endswith(".youtu.be"):
+        candidate = segments[0] if segments else ""
+    elif len(segments) >= 2 and segments[0] in _URL_PATH_ID_PREFIXES:
+        candidate = segments[1]
+    else:
+        candidate = (parse_qs(parts.query).get("v") or [""])[0]
+    return candidate if _VIDEO_ID_RE.fullmatch(candidate) else None
 
 
 def resolve_registry_path(cli_value: str | None, env_value: str | None, vault_root: Path) -> Path | None:
