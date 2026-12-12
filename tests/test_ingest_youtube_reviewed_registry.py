@@ -128,7 +128,16 @@ def run_main(argv: list[str], registry_env: str | None = None):
 
 
 def written_notes(vault: pathlib.Path) -> list[pathlib.Path]:
-    return sorted((vault / "External Inputs" / "YouTube").rglob("*.md"))
+    """Notes under External Inputs/YouTube/<channel>/: two known levels,
+    listed one level at a time (no recursive walk)."""
+    youtube_dir = vault / "External Inputs" / "YouTube"
+    if not youtube_dir.is_dir():
+        return []
+    return sorted(
+        note
+        for channel_dir in youtube_dir.iterdir() if channel_dir.is_dir()
+        for note in channel_dir.glob("*.md")
+    )
 
 
 def new_vault(root: str) -> tuple[pathlib.Path, pathlib.Path]:
